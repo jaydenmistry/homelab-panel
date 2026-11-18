@@ -1,0 +1,42 @@
+# Host metrics for Prometheus (monitoring/). Run this on every host, with that host's
+# Tailscale/VPN IP in EXPORTER_IP, so nothing is published on the LAN or the internet.
+#   node_exporter      :9100  CPU, RAM, disks, temps, net, uptime + textfile metrics
+#   smartctl_exporter  :9633  SMART health of physical disks (skip it on VMs)
+# Per-container CPU/RAM/health, backups, apt, reboot-required and Tailscale paths come from
+# textfile-metrics.py (cron, every minute) instead of cAdvisor, so no container needs the
+# Docker socket. If the VPN isn't up yet at boot, the bind fails and Docker retries.
+name: exporters
+
+services:
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:latest
+    container_name: node-exporter
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=${EXPORTER_IP:-100.64.0.1}:9100
+      - --collector.textfile.directory=/textfile
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|var/snap/.+)($|/)
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|tmpfs)$
+    volumes:
+      - /:/host:ro,rslave
+      - ${TEXTFILE_DIR:-./textfile}:/textfile:ro
+
+  smartctl-exporter:
+    image: prometheuscommunity/smartctl-exporter:latest
+    container_name: smartctl-exporter
+    restart: unless-stopped
+    network_mode: host
+    privileged: true          # smartctl needs raw disk access
+    user: root
+    command:
+      - --web.listen-address=${EXPORTER_IP:-100.64.0.1}:9633
+      - --smartctl.interval=300s
+      - --smartctl.rescan=0s          # fixed list below: autoscan can pick a USB-bridge type that hangs the bridge
+      # by-id paths survive USB re-enumeration; ;sat for most USB-SATA bridges, ;auto for internal disks
+      - --smartctl.device=/dev/disk/by-id/ata-EXAMPLE_SSD_1TB_SERIAL1;auto
+      - --smartctl.device=/dev/disk/by-id/usb-EXAMPLE_USB3.0_SERIAL2-0:0;sat
+    volumes:
+      - /dev/disk:/dev/disk:ro
