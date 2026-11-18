@@ -1,0 +1,16 @@
+# local config (copy the *.example.json files)
+server/panel.json
+server/data/
+runner/runner.json
+metrics/backups.json
+metrics/textfile/
+monitoring/secrets/
+monitoring/data/
+# build output
+ios/app/.theos/
+ios/app/packages/
+ios/app/Resources/*.ttf
+ios/app/Resources/*.png
+ios/app/Resources/chime.wav
+__pycache__/
+.DS_Store
