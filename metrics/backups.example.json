@@ -1,0 +1,9 @@
+{
+  "home-server": {
+    "offsite": {"log": "~/logs/backup-offsite.log", "parser": "marker", "arg": "done", "bad": "backup FAILED"},
+    "password-vault": {"log": "~/logs/vault-sync.log", "parser": "line_with", "arg": "sync completed successfully"}
+  },
+  "cloud-1": {
+    "offsite": {"log": "/var/log/backup-offsite.log", "parser": "iso_ok"}
+  }
+}
