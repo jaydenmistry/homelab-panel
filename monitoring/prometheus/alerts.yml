@@ -55,3 +55,68 @@ groups:
         for: 5m
         labels: { severity: critical }
         annotations: { summary: "Kuma on {{ $labels.host }} not answering" }
+
+  - name: warning
+    rules:
+      - alert: MonitorDown
+        expr: monitor_status == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
+
+      - alert: ExporterDown
+        expr: up{job="smartctl"} == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.job }} on {{ $labels.host }} not answering" }
+
+      - alert: DiskAlmostFull
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"} / node_filesystem_size_bytes) > 0.90
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} {{ $labels.mountpoint }} {{ $value | humanizePercentage }} full" }
+
+      - alert: FilesystemReadOnly
+        expr: node_filesystem_readonly{mountpoint=~"/|/data|/mnt/.*|/srv/.*|/home"} == 1
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} {{ $labels.mountpoint }} is read-only" }
+
+      - alert: SmartFailing
+        expr: smartctl_device_smart_status == 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} disk {{ $labels.device }} SMART failing" }
+
+      - alert: SmartAttributesBad
+        expr: smartctl_device_attribute{attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Reported_Uncorrect"} > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} {{ $labels.device }} {{ $labels.attribute_name }} = {{ $value }}" }
+
+      - alert: BackupStale
+        expr: time() - homelab_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} backup {{ $labels.exported_job }} last OK {{ $value | humanizeDuration }} ago" }
+
+      - alert: ContainerUnhealthy
+        expr: homelab_container_health == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} container {{ $labels.name }} unhealthy" }
+
+      - alert: TailscaleRelayed
+        expr: homelab_tailscale_peer_online == 1 and homelab_tailscale_peer_direct{peer=~"nas|vm-1|cloud-1"} == 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: "Tailscale to {{ $labels.peer }} is relayed (DERP)" }
+
+      - alert: HighTemperature
+        expr: max by (host) (node_hwmon_temp_celsius) > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} at {{ $value }}°C" }
+
+      - alert: TextfileStale
+        expr: time() - homelab_textfile_last_run_timestamp_seconds > 600
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} textfile metrics stale" }
