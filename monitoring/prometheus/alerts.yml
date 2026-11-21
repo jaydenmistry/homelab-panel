@@ -1,0 +1,57 @@
+# Alert rules for the iPad status panel.
+#   severity=critical  -> full-screen takeover + chime (08:00-23:00)
+#   severity=warning   -> amber/red on the host tile only
+# Critical set chosen by the user (2026-12-15): host unreachable; DNS/Traefik/
+# WAN/VPN down; key apps (password manager, SSO, media server, website, Kuma) down.
+# Storage problems are warnings by choice.
+# Kuma monitor_status: 1 up, 0 down, 2 pending, 3 maintenance.
+
+groups:
+  - name: critical
+    rules:
+      - alert: HostUnreachable
+        expr: up{job="node"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.host }} unreachable" }
+
+      - alert: DnsDown
+        expr: monitor_status{monitor_name=~"(?i).*pi-?hole.*dns.*", monitor_name!~"(?i).*sync.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
+
+      - alert: TraefikDown
+        expr: monitor_status{monitor_name=~"(?i).*traefik$"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
+
+      # WAN: inside-out (the home server can't ping 1.1.1.1 or 8.8.8.8) AND outside-in
+      # (a Kuma outside your network can't reach your site), so a
+      # Cloudflare or single-probe blip doesn't take over the screen.
+      - alert: WanDown
+        expr: |
+          max(homelab_wan_ping_ok{host="home-server"}) == 0
+          and on() (monitor_status{kuma="uptime4", monitor_name="example.com"} == 0)
+        for: 3m
+        labels: { severity: critical, host: home-server }
+        annotations: { summary: "Home internet down (can't reach out, can't be reached from outside)" }
+
+      - alert: VpnDown
+        expr: monitor_status{monitor_name=~"(?i).*(gluetun|vpn).*"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
+
+      - alert: KeyAppDown
+        expr: monitor_status{monitor_name=~"(?i)(vaultwarden|authelia|jellyfin|website).*"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
+
+      - alert: KumaUnreachable
+        expr: up{job=~"kuma-.*"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Kuma on {{ $labels.host }} not answering" }
