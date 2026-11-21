@@ -1,0 +1,57 @@
+# Prometheus (30-day history) + Grafana for the status panel.
+# Put both behind your reverse proxy + SSO; Grafana here trusts the Remote-User header
+# from an Authelia-style forward-auth proxy and has its own login form turned off.
+name: monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    user: "1000:1000"
+    command:
+      - --config.file=/etc/prometheus/config/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --web.enable-lifecycle
+    volumes:
+      # whole dir, not single files: editors that replace the file (sed -i) would
+      # leave a single-file bind mount pointing at the old inode
+      - ./prometheus:/etc/prometheus/config:ro
+      - ./secrets:/etc/prometheus/secrets:ro
+      - ./data/prometheus:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    networks: [monitoring]
+
+  grafana:
+    image: grafana/grafana-oss:latest
+    container_name: grafana
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN:-example.com}
+      GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_HEADER_NAME: Remote-User
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_AUTO_ASSIGN_ORG_ROLE: Admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./data/grafana:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    networks: [monitoring]
+
+networks:
+  monitoring:
+    name: monitoring
