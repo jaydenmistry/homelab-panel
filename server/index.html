@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<title>Homelab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Web panel that runs on iOS 8 Safari: ES5 only (var/function/XHR), no grid, no fetch, no backdrop-filter. -->
+<style>
+@font-face{font-family:SFP;font-weight:300;src:url(/fonts/Panel-Light.ttf) format("truetype")}
+@font-face{font-family:SFP;font-weight:400;src:url(/fonts/Panel-Regular.ttf) format("truetype")}
+@font-face{font-family:SFP;font-weight:500;src:url(/fonts/Panel-Medium.ttf) format("truetype")}
+@font-face{font-family:SFP;font-weight:600;src:url(/fonts/Panel-Semibold.ttf) format("truetype")}
+@font-face{font-family:SFP;font-weight:700;src:url(/fonts/Panel-Bold.ttf) format("truetype")}
+*{box-sizing:border-box;-webkit-box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;-webkit-user-select:none;-webkit-tap-highlight-color:rgba(0,0,0,0);-webkit-text-size-adjust:100%}
+body{font-family:SFP,"Helvetica Neue",Helvetica,sans-serif;font-weight:400;background:#f2f2f7;color:#1c1c1e;padding:26px 30px 0}
+body.dark{background:#000;color:#f2f2f7}
+.sub,.dim{color:#8e8e93}
+a{color:#0a84ff;text-decoration:none}
+#hdr{height:120px;position:relative}
+#clock{font-size:66px;font-weight:300;letter-spacing:-2px;line-height:64px}
+#date{font-size:17px;color:#8e8e93;margin-top:6px;font-weight:500}
+#wx{font-size:17px;margin-top:3px;font-weight:500}
+#sum{position:absolute;right:0;top:6px;width:560px;text-align:right}
+#sum h2{font-size:24px;font-weight:600;letter-spacing:-.3px}
+#sum p{font-size:14px;color:#8e8e93;margin-top:5px;line-height:19px}
+#cards{margin-top:14px}
+.card{float:left;width:47.8%;height:208px;margin:0 0 16px 0;background:#fff;border-radius:20px;padding:16px 18px;position:relative;border:2px solid transparent}
+.card:nth-child(2n){margin-left:4.4%}
+.dark .card{background:#1c1c1e}
+.card.warn{border-color:#ffcc80}.dark .card.warn{border-color:#7a5200}
+.card.crit{border-color:#ff3b30}
+.card:active{-webkit-transform:scale(.98)}
+.name{font-size:21px;font-weight:600;letter-spacing:-.3px}
+.card .sub{font-size:13px;margin-top:1px}
+.pill{position:absolute;right:16px;top:16px;font-size:13px;font-weight:600;padding:5px 10px;border-radius:14px;background:#e5e5ea}
+.dark .pill{background:#2c2c2e}
+.pill.warn{color:#c77700}.dark .pill.warn{color:#ffb340}.pill.crit{color:#ff3b30}
+.dot{display:inline-block;width:8px;height:8px;border-radius:4px;background:#34c759;margin-right:6px;vertical-align:1px}
+.warn .dot,.dot.warn{background:#ff9f0a}.crit .dot,.dot.crit{background:#ff3b30}.dot.unknown{background:#8e8e93}
+.row{height:30px;line-height:30px;margin-top:2px;position:relative}
+.row .l{position:absolute;left:0;width:44px;font-size:13px;color:#8e8e93;font-weight:500}
+.row .b{position:absolute;left:52px;right:56px;top:11px;height:8px;border-radius:4px;background:#e5e5ea;overflow:hidden}
+.dark .row .b{background:#2c2c2e}
+.row .b i{display:block;height:8px;border-radius:4px;background:#0a84ff;-webkit-transition:width .8s ease}
+.row .b i.mid{background:#ff9f0a}.row .b i.hi{background:#ff3b30}
+.row .v{position:absolute;right:0;width:52px;text-align:right;font-size:15px;font-weight:600}
+.foot{position:absolute;left:18px;right:18px;bottom:14px;font-size:13px;color:#8e8e93;font-weight:500}
+.foot span{margin-right:16px}
+#chips{clear:both;padding-top:2px}
+.chip{display:inline-block;background:#fff;border-radius:13px;padding:8px 12px;margin-right:8px;font-size:13px;font-weight:500}
+.dark .chip{background:#1c1c1e}
+#bar{position:fixed;left:0;right:0;bottom:0;height:58px;background:rgba(249,249,251,.97);border-top:1px solid rgba(0,0,0,.08);text-align:center;z-index:6}
+.dark #bar{background:rgba(22,22,24,.97);border-top-color:rgba(255,255,255,.08)}
+#bar a{display:inline-block;width:150px;line-height:58px;font-size:15px;font-weight:600;color:#8e8e93}
+#bar a.on{color:#0a84ff}
+#bar .badge{display:inline-block;min-width:20px;padding:0 6px;height:20px;line-height:20px;border-radius:10px;background:#ff9f0a;color:#fff;font-size:12px;margin-left:5px;vertical-align:1px}
+#bar .badge.crit{background:#ff3b30}
+#arm{display:none;position:fixed;right:24px;bottom:72px;background:#0a84ff;color:#fff;font-size:14px;font-weight:600;padding:9px 14px;border-radius:18px;z-index:7}
+#takeover{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:#c62828;color:#fff;padding:70px 56px;z-index:20}
+#takeover h1{font-size:44px;font-weight:700;letter-spacing:-.5px}
+#takeover p{font-size:17px;opacity:.85;margin-top:8px}
+#takeover li{font-size:24px;margin:18px 0 0 26px;font-weight:500}
+#ack{position:absolute;left:56px;bottom:56px;background:#fff;color:#c62828;font-size:19px;font-weight:600;padding:14px 26px;border-radius:26px}
+.sheet{display:none;position:fixed;left:0;top:0;right:0;bottom:58px;background:#f2f2f7;padding:28px 34px 20px;overflow:auto;-webkit-overflow-scrolling:touch;z-index:5}
+.dark .sheet{background:#000}
+.sheet h1{font-size:32px;font-weight:700;letter-spacing:-.5px}
+.sheet h3{font-size:13px;color:#8e8e93;margin:22px 0 7px 14px;font-weight:600;text-transform:uppercase;letter-spacing:.4px}
+.group{background:#fff;border-radius:14px;overflow:hidden}
+.dark .group{background:#1c1c1e}
+.item{position:relative;padding:12px 16px;font-size:16px;border-bottom:1px solid rgba(128,128,128,.18);min-height:46px}
+.item:last-child{border-bottom:0}
+.item .r{position:absolute;right:16px;top:12px;color:#8e8e93;max-width:62%;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .small{font-size:13px;color:#8e8e93;margin-top:3px;white-space:pre-wrap;padding-right:110px}
+.item .act{position:absolute;right:14px;top:8px}
+.btn{display:inline-block;background:#0a84ff;color:#fff;font-size:15px;font-weight:600;padding:8px 16px;border-radius:17px}
+.btn.red{background:#ff3b30}.btn.gray{background:#8e8e93}
+.seg{display:inline-block;background:#e5e5ea;border-radius:9px;padding:2px}
+.dark .seg{background:#2c2c2e}
+.seg a{display:inline-block;padding:5px 16px;font-size:14px;font-weight:600;color:#8e8e93;border-radius:7px}
+.seg a.on{background:#fff;color:#1c1c1e}.dark .seg a.on{background:#636366;color:#fff}
+.close{position:absolute;right:34px;top:34px;font-size:17px;font-weight:600}
+#modal{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:30}
+#mbox{position:absolute;left:50%;top:40%;width:340px;margin-left:-170px;margin-top:-90px;background:#f9f9fb;border-radius:16px;text-align:center;overflow:hidden}
+.dark #mbox{background:#2c2c2e}
+#mbox h4{font-size:18px;font-weight:600;padding:20px 18px 6px}
+#mbox p{font-size:14px;padding:0 18px 18px;color:#8e8e93}
+#mbox a{display:inline-block;width:50%;line-height:46px;font-size:17px;border-top:1px solid rgba(128,128,128,.3)}
+#mbox a.go{font-weight:600;border-left:1px solid rgba(128,128,128,.3)}
+#err{position:fixed;left:0;right:0;bottom:60px;text-align:center;font-size:12px;color:#8e8e93;padding:4px;z-index:4}
+</style></head>
+<body>
+<div id="hdr">
+  <div id="clock">--:--</div><div id="date"></div><div id="wx"></div>
+  <div id="sum"><h2 id="sumt">Loading…</h2><p id="sump"></p></div>
+</div>
+<div id="cards"></div>
+<div id="chips"></div>
+
+<div class="sheet" id="s-host"><a class="close" href="javascript:void(0)" onclick="go('overview')">Done</a><div id="hostb"></div></div>
+<div class="sheet" id="s-alerts"><div id="alertsb"></div></div>
+<div class="sheet" id="s-actions"><div id="actionsb"></div></div>
+<div class="sheet" id="s-settings"><div id="settingsb"></div></div>
+
+<div id="bar">
+  <a id="t-overview" class="on" href="javascript:void(0)" onclick="go('overview')">Overview</a><a id="t-alerts" href="javascript:void(0)" onclick="go('alerts')">Alerts<span id="badge"></span></a><a id="t-actions" href="javascript:void(0)" onclick="go('actions')">Actions</a><a id="t-settings" href="javascript:void(0)" onclick="go('settings')">Settings</a>
+</div>
+<div id="arm">🔈 Tap to enable sound</div>
+<div id="takeover"><h1 id="toh"></h1><p id="tos"></p><ul id="tol"></ul><a id="ack" href="javascript:void(0)" onclick="ack()">Acknowledge</a></div>
+<div id="modal"><div id="mbox"><h4 id="mt"></h4><p id="mp"></p><a href="javascript:void(0)" onclick="closeModal()">Cancel</a><a class="go" id="mgo" href="javascript:void(0)">OK</a></div></div>
+<div id="err"></div>
+<script>
+var S = null, TAB = "overview", HOST = null, ACKED = {}, LASTCRIT = {}, CTX = null, ARMED = false, LASTCHIME = 0,
+    DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],
+    MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+
+function $(id) { return document.getElementById(id); }
+function req(method, url, body, cb) {
+  var x = new XMLHttpRequest();
+  x.open(method, url + (url.indexOf("?") < 0 ? "?" : "&") + "_=" + new Date().getTime(), true);
+  x.timeout = 20000;
+  if (method === "POST") { x.setRequestHeader("Content-Type", "application/json"); x.setRequestHeader("X-Panel", "1"); }
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    var d = null; try { d = JSON.parse(x.responseText); } catch (e) {}
+    if (x.status >= 200 && x.status < 300) { $("err").innerHTML = ""; if (cb) cb(d); }
+    else if (x.status === 0) $("err").innerHTML = "Can't reach the server · retrying";
+    else if (cb) cb(null, (d && d.error) || ("HTTP " + x.status));
+  };
+  x.send(body ? JSON.stringify(body) : null);
+}
+function get(url, cb) { req("GET", url, null, cb); }
+function esc(s) { return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function pad(n) { return n < 10 ? "0" + n : "" + n; }
+function ago(iso) {
+  var t = Date.parse(iso); if (!t) return "";
+  var s = (new Date().getTime() - t) / 1000;
+  return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago";
+}
+function clock(iso) { var d = new Date(Date.parse(iso)); return (d.getHours() % 12 || 12) + ":" + pad(d.getMinutes()) + (d.getHours() < 12 ? " AM" : " PM"); }
+function tick() {
+  var d = new Date();
+  $("clock").innerHTML = (d.getHours() % 12 || 12) + ":" + pad(d.getMinutes());
+  $("date").innerHTML = DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
+}
+
+/* ---------------- overview ---------------- */
+function bar(label, v, unit) {
+  if (v == null) return '<div class="row"><span class="l">' + label + '</span><div class="b"></div><span class="v dim">n/a</span></div>';
+  var cls = v > 85 ? "hi" : (v > 70 ? "mid" : "");
+  return '<div class="row"><span class="l">' + label + '</span><div class="b"><i class="' + cls + '" style="width:' +
+    Math.max(2, Math.min(100, v)) + '%"></i></div><span class="v">' + Math.round(v) + unit + '</span></div>';
+}
+function upt(s) { return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
+function render() {
+  if (!S) return;
+  document.body.className = S.theme === "dark" ? "dark" : "";
+  var w = S.weather, i, h, html = "", status;
+  $("wx").innerHTML = w ? (w.temp_f + "°F · " + esc(w.text) + " · " + esc(w.place)) : "";
+  $("sumt").innerHTML = esc(S.summary.title);
+  var more = S.summary.more.slice(0);
+  if (S.summary.extra) more.push("+" + S.summary.extra + " more");
+  $("sump").innerHTML = esc(S.summary.line) + (more.length ? "<br>" + esc(more.join(" · ")) : "");
+  for (i = 0; i < S.hosts.length; i++) {
+    h = S.hosts[i];
+    status = !h.reachable ? "Unreachable" : h.critical ? h.critical + " critical" :
+             h.warnings ? h.warnings + " warning" + (h.warnings > 1 ? "s" : "") : "Healthy";
+    html += '<div class="card ' + h.state + '" onclick="openHost(\'' + h.id + '\')">' +
+      '<div class="name">' + esc(h.title) + '</div><div class="sub">' + esc(h.subtitle) + '</div>' +
+      '<div class="pill ' + h.state + '"><span class="dot"></span>' + status + '</div><div style="height:10px"></div>' +
+      bar("CPU", h.cpu, "%") + bar("RAM", h.ram, "%") +
+      (h.temp_c != null ? bar("Temp", h.temp_c, "°") : bar("Disk", h.disk, "%")) +
+      '<div class="foot"><span>up ' + upt(h.uptime_s) + '</span><span>' + h.apps_running + '/' + h.apps_total +
+      ' apps</span><span>' + h.tailscale + '</span></div></div>';
+  }
+  $("cards").innerHTML = html;
+  html = "";
+  for (i = 0; i < S.chips.length; i++)
+    html += '<span class="chip"><span class="dot ' + S.chips[i].state + '"></span>' + esc(S.chips[i].label) + '</span>';
+  $("chips").innerHTML = html;
+  var n = S.alerts.length;
+  $("badge").innerHTML = n ? '<span class="badge' + (S.critical ? " crit" : "") + '">' + n + '</span>' : "";
+  critical();
+  if (TAB === "alerts") renderAlerts();
+  if (TAB === "settings") renderSettings();
+  armPill();
+}
+
+/* ---------------- critical takeover + chime ---------------- */
+function critical() {
+  var crit = [], i, key, fresh = false, now = {};
+  for (i = 0; i < S.alerts.length; i++) if (S.alerts[i].severity === "critical") {
+    key = S.alerts[i].name + "|" + S.alerts[i].text; now[key] = 1;
+    if (!ACKED[key]) crit.push(S.alerts[i]);
+    if (!LASTCRIT[key]) fresh = true;
+  }
+  for (key in ACKED) if (!now[key]) delete ACKED[key];   // resolved: forget the ack
+  LASTCRIT = now;
+  if (crit.length) {
+    $("toh").innerHTML = crit.length === 1 ? "Something is down" : crit.length + " things are down";
+    $("tos").innerHTML = "Since " + clock(crit[0].since);
+    var html = ""; for (i = 0; i < crit.length; i++) html += "<li>" + esc(crit[i].text) + "</li>";
+    $("tol").innerHTML = html;
+    $("takeover").style.display = "block";
+    if (fresh) chime(false);
+  } else $("takeover").style.display = "none";
+}
+function ack() {
+  for (var i = 0; i < S.alerts.length; i++) if (S.alerts[i].severity === "critical") ACKED[S.alerts[i].name + "|" + S.alerts[i].text] = 1;
+  $("takeover").style.display = "none";
+}
+setInterval(function () {   // remind every 15 min while an unacknowledged critical is up
+  if ($("takeover").style.display === "block" && new Date().getTime() - LASTCHIME > 900000) chime(false);
+}, 60000);
+function inHours() { var h = new Date().getHours(), c = (S && S.chime_hours) || [8, 23]; return h >= c[0] && h < c[1]; }
+function chime(test) {
+  if (!CTX || !ARMED) return;
+  if (!test && (!inHours() || (S && S.settings.mute))) return;
+  LASTCHIME = new Date().getTime();
+  var t = CTX.currentTime + 0.05;
+  tone(659.25, t, 0.55); tone(987.77, t + 0.32, 0.9);      // soft two-tone: E5 then B5
+  if (!test) { tone(659.25, t + 1.6, 0.55); tone(987.77, t + 1.92, 0.9); }
+}
+function tone(f, at, dur) {
+  var o = CTX.createOscillator(), g = CTX.createGain();
+  o.type = "sine"; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.linearRampToValueAtTime(0.22, at + 0.025);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  o.connect(g); g.connect(CTX.destination);
+  (o.start || o.noteOn).call(o, at); (o.stop || o.noteOff).call(o, at + dur + 0.05);
+}
+function arm() {
+  if (ARMED) return;
+  try {
+    var C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    CTX = CTX || new C();
+    var b = CTX.createBuffer(1, 1, 22050), s = CTX.createBufferSource();
+    s.buffer = b; s.connect(CTX.destination); (s.start || s.noteOn).call(s, 0);
+    ARMED = true; armPill();
+  } catch (e) {}
+}
+function armPill() { $("arm").style.display = (!ARMED && S && !S.settings.mute) ? "block" : "none"; }
+document.addEventListener("touchend", arm, false);
+document.addEventListener("click", arm, false);
+
+/* ---------------- navigation ---------------- */
+function go(t) {
+  var tabs = ["overview", "alerts", "actions", "settings"], i;
+  for (i = 0; i < tabs.length; i++) $("t-" + tabs[i]).className = tabs[i] === t ? "on" : "";
+  $("s-host").style.display = "none";
+  $("s-alerts").style.display = t === "alerts" ? "block" : "none";
+  $("s-actions").style.display = t === "actions" ? "block" : "none";
+  $("s-settings").style.display = t === "settings" ? "block" : "none";
+  TAB = t; HOST = null;
+  if (t === "alerts") renderAlerts();
+  if (t === "actions") loadActions();
+  if (t === "settings") renderSettings();
+}
+function item(l, r, small, act) {
+  return '<div class="item">' + l + (r != null ? '<span class="r">' + r + '</span>' : "") +
+    (small ? '<div class="small">' + small + '</div>' : "") + (act ? '<span class="act">' + act + '</span>' : "") + '</div>';
+}
+function group(title, rows) { return rows ? "<h3>" + title + "</h3><div class='group'>" + rows + "</div>" : ""; }
+
+/* ---------------- host page ---------------- */
+function openHost(id) {
+  HOST = id;
+  get("/api/host/" + id, function (d) {
+    if (!d || HOST !== id) return;
+    var h = "<h1>" + esc(d.id) + "</h1>", i, r, k, b;
+    r = ""; for (i = 0; i < d.alerts.length; i++) r += item('<span class="dot ' + (d.alerts[i].severity === "critical" ? "crit" : "warn") + '"></span>' + esc(d.alerts[i].text), ago(d.alerts[i].since));
+    h += group("Issues", r);
+    r = ""; for (i = 0; i < d.disks.length; i++) r += item(esc(d.disks[i].mount), d.disks[i].used_pct + "% of " + d.disks[i].size_gb + " GB" + (d.disks[i].readonly ? " · READ-ONLY" : ""));
+    h += group("Storage", r);
+    r = "";
+    for (i = 0; i < d.smart.length; i++) {
+      b = []; for (k in d.smart[i].bad) b.push(k.replace(/_/g, " ") + " " + d.smart[i].bad[k]);
+      r += item(esc(d.smart[i].device.replace(/^(ata|usb|nvme)-/, "").replace(/_/g, " ")), (b.length ? '<span style="color:#ff9f0a">' + esc(b.join(", ")) + "</span>" : (d.smart[i].passed ? "Healthy" : "FAILING")) + (d.smart[i].temp_c != null ? " · " + d.smart[i].temp_c + "°" : ""));
+    }
+    h += group("Drive health", r);
+    h += group("Monitors", item(d.monitors.up + " of " + d.monitors.total + " up", null, d.monitors.down.length ? esc(d.monitors.down.join(", ")) : ""));
+    r = ""; for (i = 0; i < d.backups.length; i++) r += item(esc(d.backups[i].job), d.backups[i].age_h + " h ago");
+    h += group("Backups", r);
+    h += group("System", item("Kernel", esc(d.kernel)) + item("Updates", d.apt_upgradable + " pending" + (d.reboot_required ? " · reboot needed" : "")));
+    r = ""; for (i = 0; i < d.containers.length; i++) { var c = d.containers[i];
+      r += item((c.health === "unhealthy" ? '<span class="dot crit"></span>' : "") + esc(c.name), c.running ? c.cpu + "% · " + c.mem_mb + " MB" : "stopped"); }
+    h += group("Apps (" + d.containers.length + ")", r);
+    r = ""; for (i = 0; i < d.hardware.length; i++) r += item(esc(d.hardware[i][0]), esc(d.hardware[i][1]));
+    h += group("Hardware", r) + "<div style='height:30px'></div>";
+    $("hostb").innerHTML = h;
+    $("s-host").style.display = "block"; $("s-host").scrollTop = 0;
+  });
+}
+
+/* ---------------- alerts ---------------- */
+function renderAlerts() {
+  get("/api/history", function (d) {
+    if (!d || TAB !== "alerts") return;
+    var h = "<h1>Alerts</h1>", r = "", i, e;
+    for (i = 0; i < d.active.length; i++) r += item('<span class="dot ' + (d.active[i].severity === "critical" ? "crit" : "warn") + '"></span>' + esc(d.active[i].text), "since " + ago(d.active[i].since));
+    h += group("Now", r || item("Nothing needs attention", null));
+    r = "";
+    for (i = 0; i < d.history.length; i++) { e = d.history[i];
+      r += item((e.event === "resolved" ? '<span class="dot"></span>' : '<span class="dot ' + (e.severity === "critical" ? "crit" : "warn") + '"></span>') + esc(e.text), (e.event === "resolved" ? "fixed " : "started ") + ago(e.ts)); }
+    h += group("History", r || item("No changes recorded yet", null));
+    $("alertsb").innerHTML = h;
+  });
+}
+
+/* ---------------- actions ---------------- */
+var A = null, PENDING = {};
+function loadActions() { get("/api/actions", function (d) { if (d) { A = d; renderActions(); } }); }
+function renderActions() {
+  if (!A || TAB !== "actions") return;
+  var h = "<h1>Actions</h1>", r, i, k, lock = !A.can_act ? "Only the panel iPad can run actions" : !A.runner ? "The action runner on the server isn't running" : "";
+  if (lock) h += '<p style="margin-top:8px;font-size:14px;color:#ff9f0a">' + lock + '</p>';
+  h += group("Pi-hole", item("Pause blocking for 5 min", null, status("pihole-pause"), btn("pihole-pause", "Pause")) +
+                        item("Resume blocking now", null, status("pihole-resume"), btn("pihole-resume", "Resume")));
+  r = ""; for (i = 0; i < A.jobs.length; i++) r += item(esc(A.jobs[i].label), null, status("run:" + A.jobs[i].id), btn("run:" + A.jobs[i].id, "Run"));
+  h += group("Run now", r);
+  r = "";
+  for (i = 0; i < A.restarts.length; i++) { k = "restart:" + A.restarts[i].host + ":" + A.restarts[i].name;
+    r += item(esc(A.restarts[i].name) + ' <span class="dim">on ' + A.restarts[i].host + '</span>', null, status(k), btn(k, "Restart", "red")); }
+  var off = []; for (k in A.restart_hosts) if (!A.restart_hosts[k]) off.push(k);
+  if (off.length) r += item('<span class="dim">Not checked: ' + off.join(", ") + '</span>', null, "Restart access isn't set up on " + (off.length > 1 ? "these hosts" : "this host") + " yet");
+  h += group("Unhealthy apps", r || item("No unhealthy apps", null));
+  r = ""; for (i = 0; i < A.recent.length; i++) r += item('<span class="dot ' + (A.recent[i].status === "ok" ? "" : "crit") + '"></span>' + esc(A.recent[i].what), ago(A.recent[i].ts));
+  h += group("Recent", r || item("Nothing run yet", null)) + "<div style='height:30px'></div>";
+  $("actionsb").innerHTML = h;
+}
+function btn(key, label, cls) {
+  var dis = !A.can_act || !A.runner || (PENDING[key] && PENDING[key].status === "running");
+  return '<a class="btn ' + (dis ? "gray" : (cls || "")) + '" href="javascript:void(0)"' + (dis ? "" : ' onclick="confirmAct(\'' + key + '\')"') + '>' + label + '</a>';
+}
+function status(key) { var p = PENDING[key]; if (!p) return ""; return p.status === "ok" ? "✓ " + esc(p.output || "done") : p.status === "failed" ? "✕ " + esc(p.output || "failed") : "Running…"; }
+function parse(key) {
+  var p = key.split(":");
+  if (p[0] === "run") return { action: "run", job: p[1] };
+  if (p[0] === "restart") return { action: "restart", host: p[1], name: p[2] };
+  return { action: p[0] };
+}
+var WORDS = { "pihole-pause": ["Pause Pi-hole blocking?", "Ads and trackers won't be blocked for 5 minutes."],
+              "pihole-resume": ["Resume blocking?", "Turns blocking back on now."] };
+function confirmAct(key) {
+  var w = WORDS[key], a = parse(key);
+  if (!w && a.action === "run") w = ["Run " + key.split(":")[1].replace(/-/g, " ") + "?", "Runs the same script cron runs on its schedule."];
+  if (!w) w = ["Restart " + a.name + "?", "On " + a.host + ". Only goes ahead while it's still unhealthy."];
+  $("mt").innerHTML = esc(w[0]); $("mp").innerHTML = esc(w[1]);
+  $("mgo").onclick = function () { closeModal(); act(key); };
+  $("mgo").innerHTML = a.action === "restart" ? "Restart" : a.action === "run" ? "Run" : a.action === "pihole-pause" ? "Pause" : "Resume";
+  $("modal").style.display = "block";
+}
+function closeModal() { $("modal").style.display = "none"; }
+function act(key) {
+  PENDING[key] = { status: "running" }; renderActions();
+  req("POST", "/api/action", parse(key), function (d, err) {
+    if (!d) { PENDING[key] = { status: "failed", output: err }; renderActions(); return; }
+    poll(key, d.id, 0);
+  });
+}
+function poll(key, id, n) {
+  get("/api/action/" + id, function (d) {
+    if (d && (d.status === "ok" || d.status === "failed")) { PENDING[key] = d; loadActions(); return; }
+    if (n < 900) setTimeout(function () { poll(key, id, n + 1); }, 2000);
+  });
+}
+
+/* ---------------- settings ---------------- */
+function renderSettings() {
+  if (!S || TAB !== "settings") return;
+  var st = S.settings, h = "<h1>Settings</h1>";
+  h += group("Appearance", item("Theme", null, st.theme === "auto" ? "Light from sunrise (" + clock(S.sun.rise) + ") to sunset (" + clock(S.sun.set) + ")" : "",
+       '<span class="seg">' + seg("theme", "auto", "Auto") + seg("theme", "light", "Light") + seg("theme", "dark", "Dark") + "</span>"));
+  h += group("Sound", item("Critical-alert chime", null, "Only " + S.chime_hours[0] + ":00–" + S.chime_hours[1] + ":00. " + (ARMED ? "Sound is enabled on this page." : "Tap anywhere once to enable sound."),
+       '<span class="seg">' + seg("mute", false, "On") + seg("mute", true, "Off") + "</span>") +
+       item("Test chime", null, null, '<a class="btn" href="javascript:void(0)" onclick="arm();chime(true)">Play</a>'));
+  h += group("About", item("Data", "Prometheus") + item("Updated", clock(S.generated_at)) + item("Version", esc(S.v)));
+  $("settingsb").innerHTML = h;
+}
+function seg(k, v, label) { return '<a class="' + (S.settings[k] === v ? "on" : "") + '" href="javascript:void(0)" onclick="setSetting(\'' + k + '\',' + JSON.stringify(v).replace(/"/g, "&quot;") + ')">' + label + '</a>'; }
+function setSetting(k, v) {
+  var b = {}; b[k] = v; S.settings[k] = v; renderSettings();
+  req("POST", "/api/settings", b, function (d, err) { if (!d) { $("err").innerHTML = esc(err); } load(); });
+}
+
+/* ---------------- data loop ---------------- */
+function load() { get("/api/state", function (d) { if (d) { S = d; render(); } }); }
+function watch() {
+  var x = new XMLHttpRequest();
+  x.open("GET", "/api/events?v=" + (S ? S.v : "") + "&_=" + new Date().getTime(), true);
+  x.timeout = 40000;
+  x.onreadystatechange = function () {
+    if (x.readyState !== 4) return;
+    if (x.status === 200) { load(); setTimeout(watch, 500); } else setTimeout(watch, 10000);
+  };
+  x.send();
+}
+tick(); setInterval(tick, 1000);
+load(); setTimeout(watch, 2000);
+setInterval(load, 60000);
+setInterval(function () { if (TAB === "actions") loadActions(); }, 15000);
+setTimeout(function () { location.reload(); }, 24 * 3600000); // old Safari leaks; start fresh daily
+</script>
+</body></html>
