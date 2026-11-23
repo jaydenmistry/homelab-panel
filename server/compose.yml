@@ -1,0 +1,42 @@
+# Status panel API + web page. Reads Prometheus (monitoring/) over a shared network.
+#   iPad on the LAN: http://<server-lan-ip>:8099   (iOS 8 can't do modern TLS, so plain HTTP on the LAN only)
+#   browsers:        put it behind your reverse proxy + auth (Traefik/Authelia labels below as an example)
+name: panel
+
+services:
+  panel:
+    image: python:3.13-alpine
+    container_name: panel
+    restart: unless-stopped
+    user: "1000:1000"
+    working_dir: /app
+    command: ["python", "-u", "/app/panel.py"]
+    environment:
+      TZ: ${TZ:-America/New_York}
+      PROM_URL: http://prometheus:9090
+      PANEL_PLACE: ${PANEL_PLACE:-New York}
+      PANEL_LAT: ${PANEL_LAT:-40.7128}
+      PANEL_LON: ${PANEL_LON:--74.0060}
+      PANEL_IPAD_IP: ${PANEL_IPAD_IP:-192.168.1.60}
+      PANEL_FONTS: /fonts
+    volumes:
+      - ./:/app:ro
+      - ../fonts:/fonts:ro
+      - ${PANEL_DATA:-./data}:/data          # settings, alert history, action queue/results (shared with runner/)
+    ports:
+      - "${PANEL_LAN_IP:-192.168.1.50}:8099:8099"   # LAN only; don't forward this on your router
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8099/healthz"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.panel.rule: Host(`panel.${DOMAIN:-example.com}`)
+      traefik.http.routers.panel.middlewares: authelia@file
+      traefik.http.services.panel.loadbalancer.server.port: "8099"
+    networks: [monitoring]
+
+networks:
+  monitoring:
+    external: true
