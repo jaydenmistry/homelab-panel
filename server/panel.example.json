@@ -1,0 +1,14 @@
+{
+  "local_host": "home-server",
+  "hosts": [
+    {"id": "home-server", "title": "home-server", "subtitle": "Home · Mini PC", "kuma": "uptime"},
+    {"id": "nas", "title": "nas", "subtitle": "Closet · NAS", "kuma": "uptime2", "tailscale_peer": "nas"},
+    {"id": "vm-1", "title": "vm-1", "subtitle": "Datacenter · Proxmox VM", "kuma": "uptime3", "tailscale_peer": "vm-1"},
+    {"id": "cloud-1", "title": "cloud-1", "subtitle": "Cloud · ARM VM", "kuma": "uptime4", "tailscale_peer": "cloud-1",
+     "machine": "Oracle Cloud VM.Standard.A1.Flex"}
+  ],
+  "vpn_monitor_regex": "(?i).*(gluetun|vpn).*",
+  "dns_label": "Pi-hole ×4",
+  "chime_hours": [8, 23],
+  "mounts_regex": "/|/data|/home|/mnt/.+|/srv/.+"
+}
