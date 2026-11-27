@@ -1,0 +1,23 @@
+{
+  "data_dir": "~/homelab-panel/server/data",
+  "discord_webhook_file": "~/.config/homelab-panel/discord-webhook",
+  "remotes": {
+    "home-server": null,
+    "nas": ["ssh", "-F", "/dev/null", "-i", "~/.ssh/id_panel_runner", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new", "user@100.64.0.2"],
+    "vm-1": ["ssh", "-F", "/dev/null", "-i", "~/.ssh/id_panel_runner", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+             "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new", "user@100.64.0.3"],
+    "cloud-1": ["ssh", "-F", "/dev/null", "-i", "~/.ssh/id_panel_runner", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new", "ubuntu@100.64.0.4"]
+  },
+  "jobs": {
+    "dns-sync": {"label": "DNS sync", "commands": [["~/bin/dns-sync.sh"]], "timeout": 120},
+    "checks": {"label": "Mount + backup checks", "commands": [["~/bin/check-mounts.sh"],
+               ["~/homelab-panel/metrics/textfile-metrics.py", "--wan"]], "timeout": 180}
+  },
+  "piholes": [
+    {"name": "home-server", "url": "http://192.168.1.50:8053", "password_file": "~/.config/homelab-panel/pihole-home-server"},
+    {"name": "nas", "url": "http://100.64.0.2:8053", "password_file": "~/.config/homelab-panel/pihole-nas"}
+  ],
+  "pihole_pause_seconds": 300
+}
