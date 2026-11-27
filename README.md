@@ -38,3 +38,35 @@ things you'd otherwise SSH in for.
   only thing its SSH key may run on other hosts.
 - `ios/`: the app, its Theos build image and `build.sh`.
 - `fonts/`: Inter cut into five static weights (iOS 8 can't use variable fonts).
+
+## Setup
+
+1. **Exporters on every host.** Copy `metrics/`, set `EXPORTER_IP` to that host's Tailscale/VPN
+   IP, list your disks in `compose.yml`, and `docker compose up -d`. Add a cron line:
+   `* * * * * TEXTFILE_DIR=/path/to/metrics/textfile TS_PEERS=nas,vm-1 /path/to/metrics/textfile-metrics.py --tailscale`
+   (`--wan` on the main host). Optional: `backups.json` from `backups.example.json`.
+2. **Prometheus + Grafana.** Edit `monitoring/prometheus/prometheus.yml` (targets and a `host`
+   label per host), put Kuma API keys in `monitoring/secrets/kuma-<host>.key`, then
+   `docker compose up -d` in `monitoring/`.
+3. **Panel API.** `cp server/panel.example.json server/panel.json`, edit the hosts (ids must
+   match the `host` labels), then set `PANEL_LAN_IP`, `PANEL_IPAD_IP` and your location in
+   `.env` and `docker compose up -d` in `server/`. Open `http://<lan-ip>:8099`.
+4. **Actions (optional).** `cp runner/runner.example.json runner/runner.json`, edit it, and add
+   `* * * * * flock -n /tmp/panel-runner.lock /path/to/runner/panel-runner.py >> ~/panel-runner.log 2>&1`.
+   For restarts on other hosts, create a key just for this (`ssh-keygen -t ed25519 -f ~/.ssh/id_panel_runner`)
+   and on each host add one line to `~/.ssh/authorized_keys`:
+   `restrict,from="<panel-host-ip>",command="/path/to/panel-remote.sh" ssh-ed25519 AAAA... panel-runner`
+5. **iPad app.** Needs a jailbroken iPad with OpenSSH, dpkg and uikittools. Then
+   `PANEL_URL=http://<lan-ip>:8099 IPAD_SSH=root@<ipad-ip> ios/build.sh`.
+
+## Security model
+
+- The iPad talks plain HTTP on the LAN because iOS 8 can't do modern TLS. Everything else
+  (browsers, Grafana, Prometheus) should go through your reverse proxy with SSO.
+- Only `PANEL_IPAD_IP`, connecting directly (no `X-Forwarded-For`) and sending `X-Panel: 1`, can
+  change settings or queue actions. Anything else gets 403.
+- The panel container has no Docker socket and no SSH keys; it only writes request files.
+  The runner accepts a fixed list of actions and re-checks every restart target on the host.
+- The runner's SSH key can't open a shell, a PTY or a port forward, is accepted only from the
+  panel host, and can only list or restart *unhealthy* containers. The runner uses `-F /dev/null`
+  so your normal SSH config and keys are never offered.
