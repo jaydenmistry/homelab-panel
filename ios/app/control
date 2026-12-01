@@ -1,0 +1,9 @@
+Package: com.homelab.panel
+Name: Homelab
+Version: 0.9.0
+Architecture: iphoneos-arm
+Description: Homelab status panel with a kiosk keeper.
+Maintainer: homelab
+Author: homelab
+Section: Utilities
+Depends: uikittools, coreutils-bin
