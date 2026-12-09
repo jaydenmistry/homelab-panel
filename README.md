@@ -70,3 +70,23 @@ things you'd otherwise SSH in for.
 - The runner's SSH key can't open a shell, a PTY or a port forward, is accepted only from the
   panel host, and can only list or restart *unhealthy* containers. The runner uses `-F /dev/null`
   so your normal SSH config and keys are never offered.
+
+## The iPad app
+
+- Overview: clock, date and weather, a one-line summary led by the worst problem, a card per
+  host, and chips for internet, VPN, DNS, Tailscale and backups.
+- Tap a card for the host page: issues, storage, drive health (raw SMART counters, not just
+  PASSED), monitors, backups, updates, every app with CPU/RAM, and hardware. Swipe left and
+  right to change host, pull down to close.
+- Alerts (now + history), Actions, and Settings (theme, brightness per theme, chime on/off,
+  test chime). Critical alerts go full screen at full brightness and chime between 8:00 and 23:00,
+  repeating every 15 minutes until acknowledged.
+- A LaunchDaemon reopens the app if it hasn't been on screen for 2 minutes (after a reboot,
+  a crash, or someone leaving it in another app). Turn it off with
+  `touch /var/mobile/Library/Caches/com.homelab.panel.keeper-off`.
+- `homelab://open/<alerts|actions|settings|host/ID>` and `homelab://snapshot` (writes a PNG of
+  the screen to the app's Caches) help with remote checks over SSH (`uiopen`).
+
+Build notes: the app targets iOS 8 / armv7 with the iOS 12.4 SDK (its `.tbd` stubs still list
+armv7 and link with modern ld64; the 9.3 SDK's don't). The Docker image bundles L1ghtmann's
+Linux iOS toolchain, Theos and the SDKs.
