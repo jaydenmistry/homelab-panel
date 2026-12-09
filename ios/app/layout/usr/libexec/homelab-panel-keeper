@@ -1,0 +1,13 @@
+#!/bin/bash
+# Kiosk keeper (run every 60 s by /Library/LaunchDaemons/com.homelab.panel.keeper.plist).
+# The Homelab app writes a heartbeat file every 15 s while it is on screen. If the heartbeat
+# is missing or older than 120 s (rebooted, crashed, or another app in front for 2 min),
+# reopen the panel. Disable: touch /var/mobile/Library/Caches/com.homelab.panel.keeper-off
+HB=/var/mobile/Library/Caches/com.homelab.panel.heartbeat
+[ -e /var/mobile/Library/Caches/com.homelab.panel.keeper-off ] && exit 0
+now=$(date +%s)
+last=$(stat -c %Y "$HB" 2>/dev/null || echo 0)
+if [ $((now - last)) -gt 120 ]; then
+  /usr/bin/uiopen homelab:// >/dev/null 2>&1
+fi
+exit 0

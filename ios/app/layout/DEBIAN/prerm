@@ -1,0 +1,3 @@
+#!/bin/bash
+launchctl unload /Library/LaunchDaemons/com.homelab.panel.keeper.plist 2>/dev/null
+exit 0

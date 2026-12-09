@@ -1,0 +1,7 @@
+#!/bin/bash
+chown root:wheel /Library/LaunchDaemons/com.homelab.panel.keeper.plist
+chmod 644 /Library/LaunchDaemons/com.homelab.panel.keeper.plist
+launchctl unload /Library/LaunchDaemons/com.homelab.panel.keeper.plist 2>/dev/null
+launchctl load /Library/LaunchDaemons/com.homelab.panel.keeper.plist
+su mobile -c uicache 2>/dev/null || uicache
+exit 0
