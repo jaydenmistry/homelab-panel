@@ -6,7 +6,7 @@
 HB=/var/mobile/Library/Caches/com.homelab.panel.heartbeat
 [ -e /var/mobile/Library/Caches/com.homelab.panel.keeper-off ] && exit 0
 now=$(date +%s)
-last=$(stat -c %Y "$HB" 2>/dev/null || echo 0)
+last=$(cat "$HB" 2>/dev/null); case "$last" in ""|*[!0-9]*) last=0;; esac   # the app writes epoch seconds (no stat on iOS)
 if [ $((now - last)) -gt 120 ]; then
   /usr/bin/uiopen homelab:// >/dev/null 2>&1
 fi

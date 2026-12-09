@@ -6,4 +6,4 @@ Description: Homelab status panel with a kiosk keeper.
 Maintainer: homelab
 Author: homelab
 Section: Utilities
-Depends: uikittools, coreutils-bin
+Depends: uikittools
