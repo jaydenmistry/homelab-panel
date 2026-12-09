@@ -54,7 +54,21 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
     [self beat];
     [[NSNotificationCenter defaultCenter] postNotificationName:HLStateChanged object:nil];   // re-apply brightness etc.
 }
+// homelab://                      bring the panel to the front (used by the keeper)
+// homelab://open/<sheet>[/<host>]   alerts | actions | settings | overview | host/<id>
+// homelab://snapshot               save a PNG of the screen to Caches/homelab-snapshot.png (for remote checks)
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url sourceApplication:(NSString *)src annotation:(id)a {
-    return YES;   // homelab:// just brings the panel to the front
+    if ([url.host isEqualToString:@"open"]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"HLOpen" object:url.path];
+    } else if ([url.host isEqualToString:@"snapshot"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIGraphicsBeginImageContextWithOptions(self.window.bounds.size, YES, 1);
+            [self.window drawViewHierarchyInRect:self.window.bounds afterScreenUpdates:YES];
+            UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+            [UIImagePNGRepresentation(img) writeToFile:@"/var/mobile/Library/Caches/homelab-snapshot.png" atomically:YES];
+        });
+    }
+    return YES;
 }
 @end
