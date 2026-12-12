@@ -16,6 +16,7 @@ selected by hostname. Metrics:
   homelab_tailscale_peer_online{peer}           (with --tailscale)
   homelab_tailscale_peer_direct{peer}           1 direct, 0 relayed via DERP
   homelab_tailscale_peer_last_seen_seconds{peer}
+  homelab_wan_ping_ok{target}                   (with --wan) 1 if a public IP answers ping
   homelab_textfile_last_run_timestamp_seconds
 """
 import json, os, re, socket, subprocess, sys, time
@@ -247,6 +248,16 @@ def main():
         gauge("homelab_tailscale_peer_direct", "1 direct, 0 relayed", [({"peer": p}, d) for p, _, d, _ in ts])
         gauge("homelab_tailscale_peer_last_seen_seconds", "Last seen (now if online)",
               [({"peer": p}, int(s)) for p, _, _, s in ts])
+
+    if "--wan" in sys.argv:
+        res = []
+        for t in ("1.1.1.1", "8.8.8.8"):
+            try:
+                ok = run(["ping", "-n", "-c", "2", "-W", "2", t], timeout=10).returncode == 0
+            except Exception:
+                ok = False
+            res.append(({"target": t}, 1 if ok else 0))
+        gauge("homelab_wan_ping_ok", "1 if a public IP answers ping from this host", res)
 
     gauge("homelab_textfile_last_run_timestamp_seconds", "When this script last ran", [({}, int(time.time()))])
 
