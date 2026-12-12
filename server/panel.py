@@ -305,6 +305,55 @@ def build_state():
     return body
 
 
+def _labels(q):
+    r = prom(q)
+    return r[0]["metric"] if r else {}
+
+
+def hardware(hid):
+    sel = f'host="{hid}"'
+    dmi, os_, hw = _labels(f'node_dmi_info{{{sel}}}'), _labels(f'node_os_info{{{sel}}}'), _labels(f'homelab_hw_info{{{sel}}}')
+    cores = int(scalar(f'count(node_cpu_seconds_total{{{sel},mode="idle"}})', 0))
+    mem = scalar(f'node_memory_MemTotal_bytes{{{sel}}}', 0)
+    virt = hw.get("virt") or ("kvm" if dmi.get("system_vendor") == "QEMU" or dmi.get("chassis_vendor") == "QEMU" else "none")
+    if virt not in ("none", "", "unknown"):
+        bios = dmi.get("bios_vendor", "")
+        machine = "Proxmox VM" if "Proxmox" in bios else "Oracle Cloud VM" if bios == "Oracle" else f"{virt} VM"
+    else:
+        fam, prod, vend = dmi.get("product_family", ""), dmi.get("product_name", ""), dmi.get("system_vendor", "")
+        machine = fam if fam and not fam.startswith("103C_") else f"{vend} {prod}".strip()
+        if fam.startswith("103C_"):           # HP family strings look like "103C_5335KV HP Envy"
+            machine = f"{prod} ({dmi.get('product_sku', '')})".strip()
+        if vend.upper() == "LENOVO" and fam:
+            machine = f"Lenovo {fam} ({prod})"
+    ifaces = prom(f'node_network_speed_bytes{{{sel},device!~"lo|docker.*|br-.*|veth.*|tailscale.*"}} > 0')
+    nic = max((float(x["value"][1]) * 8 / 1e6 for x in ifaces), default=0)
+    drives = []
+    cap = {x["metric"]["device"]: float(x["value"][1]) for x in prom(f'smartctl_device_capacity_bytes{{{sel}}}')}
+    for x in prom(f'smartctl_device{{{sel}}}'):
+        m = x["metric"]
+        drives.append({"model": m.get("model_name", "?"), "size_gb": round(cap.get(m["device"], 0) / 1e9),
+                       "kind": "NVMe" if m.get("protocol") == "NVMe" else ("USB" if m["device"].startswith("usb-") else "SATA"),
+                       "form": m.get("form_factor", "")})
+    if not drives:   # VMs: show the virtual disks' total
+        tot = scalar(f'sum(node_filesystem_size_bytes{{{sel},mountpoint=~"{MOUNTS}"}})', 0)
+        drives.append({"model": "virtual disk", "size_gb": round(tot / 1e9), "kind": "virtual", "form": ""})
+    machine = MACHINE.get(hid, machine)
+    rows = [
+        ["Machine", machine],
+        ["CPU", f"{hw.get('cpu') or '?'} · {cores} {'vCPU' if virt not in ('none', '') else 'threads'}"],
+        ["Memory", f"{mem / 2**30:.0f} GB"],
+    ]
+    for d in sorted(drives, key=lambda d: (d["kind"] == "USB", -d["size_gb"])):
+        rows.append(["Drive", f"{d['model']} · {d['size_gb']} GB {d['kind']}".replace("  ", " ")])
+    if nic:
+        rows.append(["Network", f"{nic / 1000:g} Gb/s" if nic >= 1000 else f"{nic:g} Mb/s"])
+    if dmi.get("bios_version") and virt in ("none", ""):
+        rows.append(["Firmware", f"{dmi.get('bios_vendor', '')} {dmi['bios_version']}".strip()])
+    rows.append(["OS", os_.get("pretty_name", "?")])
+    return rows
+
+
 def host_detail(hid):
     if hid not in {h[0] for h in HOSTS}:
         return None
@@ -342,7 +391,7 @@ def host_detail(hid):
     backups = [{"job": x["metric"].get("exported_job", "?"), "age_h": round((time.time() - float(x["value"][1])) / 3600, 1)}
                for x in prom(f'homelab_backup_last_success_timestamp_seconds{{{sel}}}')]
     uname = prom(f'node_uname_info{{{sel}}}')
-    return {
+    return {"hardware": hardware(hid),
         "id": hid, "disks": sorted(disks, key=lambda d: d["mount"]), "smart": smart, "containers": containers,
         "monitors": monitors, "backups": backups,
         "apt_upgradable": int(scalar(f'homelab_apt_upgradable{{{sel}}}', -1)),
