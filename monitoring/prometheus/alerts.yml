@@ -59,7 +59,7 @@ groups:
   - name: warning
     rules:
       - alert: MonitorDown
-        expr: monitor_status == 0
+        expr: monitor_status{monitor_type!="group"} == 0   # groups just repeat their children
         for: 5m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.monitor_name }} down ({{ $labels.kuma }})" }
