@@ -17,6 +17,7 @@ selected by hostname. Metrics:
   homelab_tailscale_peer_direct{peer}           1 direct, 0 relayed via DERP
   homelab_tailscale_peer_last_seen_seconds{peer}
   homelab_wan_ping_ok{target}                   (with --wan) 1 if a public IP answers ping
+  homelab_hw_info{cpu,virt}                    always 1; CPU model and virtualization type
   homelab_textfile_last_run_timestamp_seconds
 """
 import json, os, re, socket, subprocess, sys, time
@@ -207,6 +208,28 @@ def tailscale():
     return rows
 
 
+def hw_info():
+    """CPU model + virtualization (the rest of the hardware comes from node_exporter's dmi/os/smartctl)."""
+    cpu = ""
+    try:
+        txt = Path("/proc/cpuinfo").read_text()
+        m = re.search(r"^model name\s*:\s*(.+)$", txt, re.M)
+        cpu = m.group(1).strip() if m else ""
+        if not cpu:  # arm64 has no "model name"; lscpu knows the core name
+            out = run(["lscpu"], timeout=10).stdout
+            m = re.search(r"^Model name:\s*(.+)$", out, re.M)
+            v = re.search(r"^Vendor ID:\s*(.+)$", out, re.M)
+            cpu = " ".join(x.group(1).strip() for x in (v, m) if x)
+    except Exception:
+        pass
+    cpu = re.sub(r"\s+", " ", re.sub(r"\((R|TM)\)|CPU @.*$| with Radeon.*$", "", cpu, flags=re.I)).strip()
+    try:
+        virt = run(["systemd-detect-virt"], timeout=5).stdout.strip() or "none"
+    except Exception:
+        virt = "unknown"
+    return {"cpu": cpu, "virt": virt}
+
+
 def main():
     host = socket.gethostname()
     lines = []
@@ -217,6 +240,7 @@ def main():
             lab = ",".join(f'{k}="{esc(val)}"' for k, val in labels.items())
             lines.append(f"{name}{{{lab}}} {v}" if lab else f"{name} {v}")
 
+    gauge("homelab_hw_info", "hardware facts as labels (value always 1)", [(hw_info(), 1)])
     gauge("homelab_reboot_required", "1 if a reboot is pending",
           [({}, 1 if Path("/var/run/reboot-required").exists() else 0)])
     n = apt_upgradable()
