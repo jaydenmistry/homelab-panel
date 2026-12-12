@@ -88,7 +88,8 @@ groups:
         annotations: { summary: "{{ $labels.host }} disk {{ $labels.device }} SMART failing" }
 
       - alert: SmartAttributesBad
-        expr: smartctl_device_attribute{attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Reported_Uncorrect"} > 0
+        # not 187 Reported_Uncorrect: USB bridges pack garbage into its raw value
+        expr: smartctl_device_attribute{attribute_value_type="raw", attribute_name=~"Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable"} > 0
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.host }} {{ $labels.device }} {{ $labels.attribute_name }} = {{ $value }}" }
 
