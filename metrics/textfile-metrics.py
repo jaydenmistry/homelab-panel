@@ -222,7 +222,8 @@ def hw_info():
             cpu = " ".join(x.group(1).strip() for x in (v, m) if x)
     except Exception:
         pass
-    cpu = re.sub(r"\s+", " ", re.sub(r"\((R|TM)\)|CPU @.*$| with Radeon.*$", "", cpu, flags=re.I)).strip()
+    cpu = re.sub(r"\((R|TM)\)|\s*@\s*[\d.]+\s*GHz.*$| with Radeon.*$|\bCPU\b", "", cpu, flags=re.I)
+    cpu = re.sub(r"\s+", " ", cpu).strip()
     try:
         virt = run(["systemd-detect-virt"], timeout=5).stdout.strip() or "none"
     except Exception:
