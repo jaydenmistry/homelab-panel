@@ -398,7 +398,12 @@ function watch() {
   x.send();
 }
 tick(); setInterval(tick, 1000);
-load(); setTimeout(watch, 2000);
+load(); if (location.search.indexOf("preview") < 0) setTimeout(watch, 2000);   // ?preview: no long-poll (headless screenshots)
+(function () {   // deep links for previews: #alerts, #actions, #settings, #host:nas
+  var h = location.hash.replace("#", "") || (location.search.match(/[?&]open=([\w:-]+)/) || [])[1] || "";
+  if (/^(alerts|actions|settings)$/.test(h)) setTimeout(function () { go(h); }, 600);
+  else if (h.indexOf("host:") === 0) setTimeout(function () { openHost(h.slice(5)); }, 600);
+})();
 setInterval(load, 60000);
 setInterval(function () { if (TAB === "actions") loadActions(); }, 15000);
 setTimeout(function () { location.reload(); }, 24 * 3600000); // old Safari leaks; start fresh daily
