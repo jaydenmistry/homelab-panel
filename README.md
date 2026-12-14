@@ -90,3 +90,13 @@ things you'd otherwise SSH in for.
 Build notes: the app targets iOS 8 / armv7 with the iOS 12.4 SDK (its `.tbd` stubs still list
 armv7 and link with modern ld64; the 9.3 SDK's don't). The Docker image bundles L1ghtmann's
 Linux iOS toolchain, Theos and the SDKs.
+
+## Fonts
+
+The repo ships Inter (SIL Open Font License, `fonts/OFL.txt`). To use another variable font,
+for example your own copy of SF Pro, run `fonts/make_fonts.py <font.ttf> fonts/` before
+building. Don't commit fonts you aren't allowed to redistribute.
+
+## License
+
+MIT for the code (see `LICENSE`). Inter is under the SIL OFL 1.1.
