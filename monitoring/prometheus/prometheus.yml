@@ -29,7 +29,7 @@ scrape_configs:
         labels: { host: cloud-1 }
 
   - job_name: smartctl
-    scrape_interval: 5m
+    scrape_interval: 2m      # < 5m staleness window, else SMART series (and alerts) flap; the exporter caches 300s
     scrape_timeout: 60s
     static_configs:
       - targets: ["100.64.0.1:9633"]
