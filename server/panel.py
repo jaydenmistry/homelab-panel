@@ -9,6 +9,7 @@ changes. Hosts and labels come from panel.json (see panel.example.json).
   GET  /api/state        overview: clock/theme/weather, summary, host cards, chips, alerts
   GET  /api/host/<id>    detail for one host (disks, SMART, containers, monitors, backups)
   GET  /api/events?v=X   long-poll: returns {"v": new} as soon as the state differs from X (max 25 s)
+  GET  /api/refresh      rebuild now and return the new state (pull to refresh)
   GET  /api/history      active alerts + started/resolved history
   GET  /api/actions      what the panel may run right now (see runner/)
   POST /api/action       queue an action      (only from PANEL_IPAD_IP)
@@ -516,6 +517,12 @@ class H(BaseHTTPRequestHandler):
                 with COND:
                     COND.wait_for(lambda: STATE.get("v") != v, timeout=25)
                 return self.send(200, {"v": STATE.get("v"), "critical": STATE.get("critical")})
+            if u.path == "/api/refresh":   # pull-to-refresh: rebuild now, wait up to 10 s for it
+                t0 = STATE.get("generated_at")
+                KICK.set()
+                with COND:
+                    COND.wait_for(lambda: STATE.get("generated_at") != t0, timeout=10)
+                return self.send(200, STATE)
             if u.path == "/api/whoami":
                 return self.send(200, {"ip": self.client_address[0], "panel_ipad": self.from_ipad()})
             if u.path == "/api/actions":
