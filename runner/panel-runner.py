@@ -210,7 +210,8 @@ def probe():
         except Exception as e:
             st[host] = {"ok": False, "unhealthy": [], "error": type(e).__name__}
     tmp = STATUS.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"checked": now(), "hosts": st, "jobs": {k: v[0] for k, v in JOBS.items()}}))
+    tmp.write_text(json.dumps({"checked": now(), "hosts": st, "jobs": {k: v[0] for k, v in JOBS.items()},
+                               "piholes": len(PIHOLES), "pause_min": PAUSE_SECONDS // 60}))
     tmp.replace(STATUS)
 
 
