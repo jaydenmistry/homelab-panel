@@ -555,6 +555,8 @@ static const CGFloat kBarH = 64;
 }
 
 - (void)openPath:(NSNotification *)n {
+    HLWindow *w = (HLWindow *)self.view.window;   // a deep link counts as activity (else auto-return closes it)
+    if ([w isKindOfClass:[HLWindow class]]) w.lastTouch = [NSDate timeIntervalSinceReferenceDate];
     NSArray *p = [[n.object description] componentsSeparatedByString:@"/"];   // "", "host", "nas"
     NSString *what = p.count > 1 ? p[1] : @"";
     if ([what isEqualToString:@"alerts"]) [self openSheet:HLSheetAlerts];
