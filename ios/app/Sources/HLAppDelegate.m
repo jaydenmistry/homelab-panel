@@ -3,6 +3,10 @@
 #import "HLStore.h"
 #import <AVFoundation/AVFoundation.h>
 
+#ifndef PANEL_URL
+#define PANEL_URL "http://192.168.1.50:8099"
+#endif
+
 // The keeper LaunchDaemon (/usr/libexec/homelab-panel-keeper) reopens the app when this file
 // is more than 2 minutes old, i.e. when the panel hasn't been on screen for 2 minutes.
 static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.panel.heartbeat";
@@ -56,9 +60,19 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
 }
 // homelab://                      bring the panel to the front (used by the keeper)
 // homelab://open/<sheet>[/<host>]   alerts | actions | settings | overview | host/<id>
+// homelab://server?url=http://host:8099   switch servers (remembered); homelab://server resets to the build default
 // homelab://snapshot               save a PNG of the screen to Caches/homelab-snapshot.png (for remote checks)
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url sourceApplication:(NSString *)src annotation:(id)a {
-    if ([url.host isEqualToString:@"open"]) {
+    if ([url.host isEqualToString:@"server"]) {
+        NSString *target = nil;
+        for (NSString *kv in [url.query componentsSeparatedByString:@"&"])
+            if ([kv hasPrefix:@"url="]) target = [[kv substringFromIndex:4] stringByRemovingPercentEncoding];
+        if (target) [[HLStore shared] setServer:target];
+        else {
+            [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"baseURL"];
+            [[HLStore shared] setServer:@PANEL_URL];
+        }
+    } else if ([url.host isEqualToString:@"open"]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:@"HLOpen" object:url.path];
     } else if ([url.host isEqualToString:@"snapshot"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{

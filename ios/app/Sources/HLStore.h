@@ -15,6 +15,7 @@ typedef void (^HLJSONBlock)(id json, NSString *error);
 
 + (instancetype)shared;
 - (void)start;
+- (void)setServer:(NSString *)url;            // homelab://server?url=... (saved in NSUserDefaults)
 - (void)refreshNow:(void (^)(void))done;      // pull-to-refresh: /api/refresh
 - (void)get:(NSString *)path done:(HLJSONBlock)done;
 - (void)post:(NSString *)path body:(NSDictionary *)body done:(HLJSONBlock)done;

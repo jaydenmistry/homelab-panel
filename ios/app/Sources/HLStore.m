@@ -45,6 +45,16 @@ static NSString *sstr(id v) { return [v isKindOfClass:[NSString class]] ? v : @"
     return self;
 }
 
+- (void)setServer:(NSString *)url {
+    if (![url hasPrefix:@"http://"] && ![url hasPrefix:@"https://"]) return;
+    while ([url hasSuffix:@"/"]) url = [url substringToIndex:url.length - 1];
+    self.baseURL = url;
+    [[NSUserDefaults standardUserDefaults] setObject:url forKey:@"baseURL"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    self.state = nil;
+    [self fetchState];
+}
+
 - (void)start {
     [self fetchState];
     if (!self.polling) { self.polling = YES; [self longPoll]; }
