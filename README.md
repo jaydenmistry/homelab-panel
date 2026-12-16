@@ -1,102 +1,196 @@
-# homelab-panel
+<p align="center">
+  <img src="docs/images/icon.png" width="96" alt="Homelab icon">
+</p>
 
-A desk status panel for a small homelab, built for an old jailbroken iPad mini (iOS 8, armv7).
-It shows every server at a glance (CPU, RAM, temperature or disk, uptime, apps), takes over the
-screen with a soft chime when something critical breaks, and has a few safe buttons for the
-things you'd otherwise SSH in for.
+<h1 align="center">homelab-panel</h1>
 
-- **Native iPad app** (Objective-C/UIKit, built on Linux with Theos in Docker): Apple-Home-style
-  cards, light/dark/auto theme by sunrise and sunset, smooth counting numbers, pull to refresh,
-  swipe between hosts, auto-return to the overview, brightness per theme, kiosk keeper.
-- **Web panel** that still runs in iOS 8 Safari (ES5 only), for any browser.
-- **Panel API**: one small stdlib-only Python service that turns Prometheus into a single JSON state
-  and pushes changes with long-polling.
-- **Actions** with confirmation and an audit log: pause Pi-hole, run a fixed list of jobs, restart
-  a container *only while Docker marks it unhealthy*.
+<p align="center">
+  <b>A wall-mounted status display for a multi-site homelab, running natively on a 2012 iPad mini.</b><br>
+  Prometheus-backed. Zero-dependency API. Least-privilege remote actions. Built for iOS 8 on Linux.
+</p>
 
-## How it fits together
+<p align="center">
+  <img alt="Objective-C" src="https://img.shields.io/badge/Objective--C-UIKit-0a84ff?logo=apple&logoColor=white">
+  <img alt="iOS 8 armv7" src="https://img.shields.io/badge/iOS-8.0%2B%20·%20armv7-1c1c1e?logo=apple&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.13%20stdlib%20only-3776ab?logo=python&logoColor=white">
+  <img alt="Prometheus" src="https://img.shields.io/badge/Prometheus-alerting-e6522c?logo=prometheus&logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-2496ed?logo=docker&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-34c759">
+</p>
 
+<p align="center">
+  <img src="docs/images/hero.png" alt="The panel on an iPad mini, light and dark themes" width="100%">
+</p>
+
+---
+
+My homelab spans four machines in three places (a home server, an apartment box, a Proxmox VM in a
+datacenter, and an Oracle Cloud ARM instance), all linked over Tailscale. **homelab-panel** turns
+an old iPad mini into the one place I look to know whether all of it is healthy, and the place I
+tap when something needs a nudge.
+
+It reads everything from Prometheus, takes over the screen with a soft chime when something critical
+breaks, and offers a handful of carefully fenced buttons for the things I'd otherwise SSH in to do.
+
+> **Try it without a homelab:** `PANEL_DEMO=1` serves a made-up four-host lab with live-looking
+> data. Every screenshot in this README is the real native app on real hardware, pointed at demo mode.
+
+## Highlights
+
+- **Native iPad app for iOS 8, built entirely on Linux.** Objective-C/UIKit compiled for armv7 with
+  Theos and an LLVM iOS toolchain in Docker. No Mac, no Xcode. Apple-Home-style cards, smooth
+  counting numbers, light/dark/auto theme by local sunrise and sunset, pull to refresh, swipe between hosts.
+- **Kiosk-grade reliability.** A LaunchDaemon on the iPad watches a heartbeat and reopens the app
+  after a crash, a reboot or two minutes in another app. Uptime Kuma alerts if the iPad itself goes quiet.
+- **A Prometheus-to-JSON API with no dependencies.** About 600 lines of standard-library Python
+  turn a few dozen PromQL queries into one versioned state document and push changes to clients by long-polling.
+- **Alerting a human can read.** Prometheus rules are rewritten into sentences ("ridge disk is
+  failing"), ranked by severity, and summarized Home-app style. Critical alerts take over the screen,
+  chime only during waking hours and repeat until acknowledged.
+- **Remote actions with least privilege.** Pause Pi-hole, re-run jobs, restart a container only while
+  Docker reports it unhealthy. Every path is fixed, confirmed, logged and sent to Discord. The web-facing
+  container can't execute anything.
+- **Metrics without the Docker socket.** Per-container CPU, memory and health, backup freshness,
+  pending updates, Tailscale path quality, a WAN probe and hardware facts come from one textfile
+  collector script, with no cAdvisor and no privileged socket mounts.
+- **One codebase, many sites.** Everything specific to a lab lives in three small JSON files, so the
+  same code runs on all four hosts.
+
+## Screenshots
+
+| Overview, light | Overview, dark |
+|:---:|:---:|
+| <img src="docs/images/overview-light.png" width="420"> | <img src="docs/images/overview-dark.png" width="420"> |
+| **Host detail**: storage, raw SMART counters, backups, apps, hardware | **Actions**: confirmed, logged, and only what's allowed |
+| <img src="docs/images/host-page.png" width="420"> | <img src="docs/images/actions.png" width="420"> |
+| **Alerts**: what's wrong now, and when things started and ended | **Critical takeover**: full screen, full brightness, soft chime |
+| <img src="docs/images/alerts.png" width="420"> | <img src="docs/images/critical-takeover.png" width="420"> |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Hosts["Every host (home · apartment · datacenter · cloud)"]
+    NE["node_exporter<br/>:9100"]
+    SE["smartctl_exporter<br/>:9633"]
+    TF["textfile-metrics.py<br/>(cron, 1 min)"]
+    KU["Uptime Kuma<br/>/metrics"]
+    PR["panel-remote.sh<br/>(forced command)"]
+    TF -- "*.prom" --> NE
+  end
+
+  subgraph Panel["Panel host"]
+    P[("Prometheus<br/>30-day TSDB<br/>+ alert rules")]
+    G["Grafana"]
+    API["panel.py<br/>JSON API · long-poll"]
+    Q[/"action queue<br/>(files)"/]
+    RUN["panel-runner.py<br/>(fixed action list)"]
+  end
+
+  IPAD["iPad mini · iOS 8<br/>Homelab.app"]
+  WEB["Any browser<br/>(ES5 web panel)"]
+  DISCORD["Discord"]
+
+  NE & SE & KU -- "scrape over Tailscale" --> P
+  P --> G
+  P -- "PromQL" --> API
+  API <-- "LAN · long-poll" --> IPAD
+  API --> WEB
+  API -- "write request" --> Q --> RUN
+  RUN -- "restricted SSH key" --> PR
+  RUN --> DISCORD
 ```
- every host                         panel host                                  iPad
- ─────────────────────              ─────────────────────────────────────       ───────────────
- node_exporter      :9100 ─┐        Prometheus (30 d) ── alerts.yml
- smartctl_exporter  :9633 ─┼──────▶     │                                       Homelab.app
- textfile-metrics.py (cron)┘            ▼                                        (or the web page)
- Uptime Kuma /metrics ──────────▶ panel.py  :8099  ◀── long-poll / JSON ───────  LAN only
-                                        │  queue/ (files)
- panel-remote.sh  ◀── restricted ssh ── panel-runner.py (cron + flock) ──▶ Pi-hole API, scripts
+
+**Data path.** Exporters on every host listen only on their Tailscale address. Prometheus scrapes
+them plus each site's Uptime Kuma, and evaluates the alert rules. `panel.py` rebuilds one state
+document every 15 seconds and hashes it, so clients can wait on `/api/events?v=<hash>` and refetch only
+when something actually changed.
+
+**Action path.** The API container has no Docker socket, no SSH keys and no shell access. It can only
+drop a request file into a queue. A host-side runner checks each request against a fixed list, runs it,
+and reaches other hosts with an SSH key that `authorized_keys` pins to one script:
+`restrict,from="<panel-host>",command="panel-remote.sh"`. That script lists unhealthy containers, or
+restarts one if and only if Docker still marks it unhealthy at that moment.
+
+## Engineering notes
+
+A few problems that turned out more interesting than expected:
+
+- **Shipping armv7 binaries from a modern Linux toolchain.** Today's `ld64` can't link against the
+  iOS 9.3 SDK's v1 `.tbd` stubs, and the newest SDKs no longer stub 32-bit ARM. The sweet spot is the iOS 12.4 SDK
+  (v3 stubs that still list `armv7`) with `-miphoneos-version-min=8.0`. The whole build is one Docker
+  image and one `build.sh`, including the icon (rendered from HTML), the chime (synthesized from a
+  stdlib-only Python script) and the fonts.
+- **Fonts iOS 8 can actually use.** iOS 8 can't use variable fonts, and every weight needs a distinct
+  PostScript name. `fonts/make_fonts.py` instances any variable font (Inter here) at five weights,
+  picks text or display optical sizes, subsets to Latin (~44 KB each) and renames the faces.
+- **Alerts that don't cry wolf.** Raw SMART attributes are alerted on (pending, offline-uncorrectable,
+  reallocated) because drives keep reporting "PASSED" while dying. A known-garbage counter that USB
+  bridges emit is excluded. "Internet down" fires only when the home server can't reach out **and** an
+  outside Kuma can't reach in. Kuma group monitors are ignored because they only echo their children.
+- **Honest monitoring of the monitor.** `/healthz` fails if the state hasn't been rebuilt from
+  Prometheus in two minutes, `/api/runner/health` if the runner stops reporting, `/api/ipad` if the
+  iPad hasn't checked in for 15 minutes. Uptime Kuma watches all three, from inside the site and from the cloud.
+- **Old Safari, still supported.** The web panel is hand-written ES5 with XHR long-polling and no grid
+  or fetch, so it runs in iOS 8 Safari as a home-screen web app and in any modern browser.
+
+## Try it
+
+**Demo mode** needs nothing but Docker:
+
+```bash
+git clone https://github.com/jaydenmistry/homelab-panel && cd homelab-panel
+docker run --rm -p 8099:8099 -e PANEL_DEMO=1 -v "$PWD/server:/app:ro" -v "$PWD/fonts:/fonts:ro" \
+  -e PANEL_FONTS=/fonts python:3.13-alpine python /app/panel.py
+# open http://localhost:8099   ·   /api/demo?scenario=critical shows an outage
 ```
 
-- `metrics/`: exporters for every host, plus `textfile-metrics.py`, which adds per-container
-  CPU/RAM/health (from `docker stats`, so no cAdvisor and no Docker socket in a container),
-  backup freshness, pending updates, reboot-required, Tailscale direct/relayed, a WAN ping and
-  the CPU model.
-- `monitoring/`: Prometheus + Grafana, scrape config and alert rules. Critical alerts (host
-  down, DNS/proxy/WAN/VPN down, key apps down) take over the panel; warnings stay on the cards.
-- `server/`: `panel.py` (API) and `index.html` (web panel). Hosts are configured in `panel.json`.
-- `runner/`: `panel-runner.py` executes queued actions on the host; `panel-remote.sh` is the
-  only thing its SSH key may run on other hosts.
-- `ios/`: the app, its Theos build image and `build.sh`.
-- `fonts/`: Inter cut into five static weights (iOS 8 can't use variable fonts).
+To point an installed iPad app at any server: `homelab://server?url=http://<host>:8099`.
 
-## Setup
+## Running it for real
 
-1. **Exporters on every host.** Copy `metrics/`, set `EXPORTER_IP` to that host's Tailscale/VPN
-   IP, list your disks in `compose.yml`, and `docker compose up -d`. Add a cron line:
-   `* * * * * TEXTFILE_DIR=/path/to/metrics/textfile TS_PEERS=nas,vm-1 /path/to/metrics/textfile-metrics.py --tailscale`
-   (`--wan` on the main host). Optional: `backups.json` from `backups.example.json`.
-2. **Prometheus + Grafana.** Edit `monitoring/prometheus/prometheus.yml` (targets and a `host`
-   label per host), put Kuma API keys in `monitoring/secrets/kuma-<host>.key`, then
-   `docker compose up -d` in `monitoring/`.
-3. **Panel API.** `cp server/panel.example.json server/panel.json`, edit the hosts (ids must
-   match the `host` labels), then set `PANEL_LAN_IP`, `PANEL_IPAD_IP` and your location in
-   `.env` and `docker compose up -d` in `server/`. Open `http://<lan-ip>:8099`.
-4. **Actions (optional).** `cp runner/runner.example.json runner/runner.json`, edit it, and add
-   `* * * * * flock -n /tmp/panel-runner.lock /path/to/runner/panel-runner.py >> ~/panel-runner.log 2>&1`.
-   For restarts on other hosts, create a key just for this (`ssh-keygen -t ed25519 -f ~/.ssh/id_panel_runner`)
-   and on each host add one line to `~/.ssh/authorized_keys`:
-   `restrict,from="<panel-host-ip>",command="/path/to/panel-remote.sh" ssh-ed25519 AAAA... panel-runner`
-5. **iPad app.** Needs a jailbroken iPad with OpenSSH, dpkg and uikittools. Then
-   `PANEL_URL=http://<lan-ip>:8099 IPAD_SSH=root@<ipad-ip> ios/build.sh`.
+1. **Exporters on every host.** Copy `metrics/`, set `EXPORTER_IP` to the host's Tailscale/VPN address,
+   list your disks in `metrics/compose.yml`, run `docker compose up -d`, and add a cron entry for
+   `metrics/textfile-metrics.py` (`--tailscale`, plus `--wan` on the main site). Backup checks are
+   declared in `metrics/backups.json` (see the example).
+2. **Prometheus + Grafana.** Edit `monitoring/prometheus/prometheus.yml`: targets, a `host` label per
+   machine, and Kuma API keys in `monitoring/secrets/`. Then `docker compose up -d` in `monitoring/`.
+3. **Panel API.** `cp server/panel.example.json server/panel.json`, describe your hosts (ids match the
+   `host` labels), set `PANEL_LAN_IP`, `PANEL_IPAD_IP` and your location, and run `docker compose up -d` in `server/`.
+4. **Actions (optional).** `cp runner/runner.example.json runner/runner.json` and run the runner from cron
+   under `flock`. For remote restarts, create a dedicated key and add the single restricted
+   `authorized_keys` line shown in `runner/panel-remote.sh` on each host.
+5. **iPad app.** On a jailbroken iPad with OpenSSH, dpkg and uikittools:
+   `PANEL_URL=http://<lan-ip>:8099 IPAD_SSH=root@<ipad-ip> ios/build.sh`. Use `FONTS_DIR=` to bundle a different font.
 
 ## Security model
 
-- The iPad talks plain HTTP on the LAN because iOS 8 can't do modern TLS. Everything else
-  (browsers, Grafana, Prometheus) should go through your reverse proxy with SSO.
-- Only `PANEL_IPAD_IP`, connecting directly (no `X-Forwarded-For`) and sending `X-Panel: 1`, can
-  change settings or queue actions. Anything else gets 403.
-- The panel container has no Docker socket and no SSH keys; it only writes request files.
-  The runner accepts a fixed list of actions and re-checks every restart target on the host.
-- The runner's SSH key can't open a shell, a PTY or a port forward, is accepted only from the
-  panel host, and can only list or restart *unhealthy* containers. The runner uses `-F /dev/null`
-  so your normal SSH config and keys are never offered.
+| Boundary | Control |
+|---|---|
+| iPad ↔ API | Plain HTTP on the LAN only (iOS 8 can't do modern TLS). Browsers go through a reverse proxy with SSO. |
+| Who can act | Only `PANEL_IPAD_IP`, connecting directly (no `X-Forwarded-For`), with an `X-Panel` header. Everyone else gets `403`. |
+| What can run | A fixed list in `runner.json`. Requests are files, not commands. Every action is confirmed in the UI, logged and posted to Discord. |
+| Remote hosts | A dedicated key limited to one script: no shell, no PTY, no port forwarding, accepted only from the panel host. The runner uses `ssh -F /dev/null`, so personal keys are never offered. |
+| Containers | No container mounts the Docker socket. The API container is read-only except for its data directory. |
 
-## The iPad app
+## Repository layout
 
-- Overview: clock, date and weather, a one-line summary led by the worst problem, a card per
-  host, and chips for internet, VPN, DNS, Tailscale and backups.
-- Tap a card for the host page: issues, storage, drive health (raw SMART counters, not just
-  PASSED), monitors, backups, updates, every app with CPU/RAM, and hardware. Swipe left and
-  right to change host, pull down to close.
-- Alerts (now + history), Actions, and Settings (theme, brightness per theme, chime on/off,
-  test chime). Critical alerts go full screen at full brightness and chime between 8:00 and 23:00,
-  repeating every 15 minutes until acknowledged.
-- A LaunchDaemon reopens the app if it hasn't been on screen for 2 minutes (after a reboot,
-  a crash, or someone leaving it in another app). Turn it off with
-  `touch /var/mobile/Library/Caches/com.homelab.panel.keeper-off`.
-- `homelab://open/<alerts|actions|settings|host/ID>` and `homelab://snapshot` (writes a PNG of
-  the screen to the app's Caches) help with remote checks over SSH (`uiopen`).
+```
+server/      panel.py (API), demo.py, index.html (ES5 web panel), compose.yml, panel.example.json
+runner/      panel-runner.py (host-side executor), panel-remote.sh (forced-command target), runner.example.json
+metrics/     textfile-metrics.py, exporters compose.yml, backups.example.json
+monitoring/  Prometheus config + alert rules, Grafana provisioning, compose.yml
+ios/         Homelab.app (Objective-C/UIKit), kiosk LaunchDaemon, Theos build image, build.sh, icon + chime generators
+fonts/       make_fonts.py and Inter cut into five static weights (SIL OFL)
+```
 
-Build notes: the app targets iOS 8 / armv7 with the iOS 12.4 SDK (its `.tbd` stubs still list
-armv7 and link with modern ld64; the 9.3 SDK's don't). The Docker image bundles L1ghtmann's
-Linux iOS toolchain, Theos and the SDKs.
+## Roadmap
 
-## Fonts
-
-The repo ships Inter (SIL Open Font License, `fonts/OFL.txt`). To use another variable font,
-for example your own copy of SF Pro, run `fonts/make_fonts.py <font.ttf> fonts/` before
-building. Don't commit fonts you aren't allowed to redistribute.
+- Portrait layout
+- Grafana dashboards shipped with the repo
+- Pi-hole query and block-rate chips
 
 ## License
 
-MIT for the code (see `LICENSE`). Inter is under the SIL OFL 1.1.
+MIT for the code. Inter is under the SIL Open Font License 1.1 (`fonts/OFL.txt`).
+If you swap in another font with `make_fonts.py`, check that its license allows bundling it.
