@@ -76,8 +76,10 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
         [[NSNotificationCenter defaultCenter] postNotificationName:@"HLOpen" object:url.path];
     } else if ([url.host isEqualToString:@"snapshot"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            // renderInContext draws the layer tree as composited (drawViewHierarchy mis-renders
+            // semi-transparent layers on iOS 8). Blur views come out as their tint only.
             UIGraphicsBeginImageContextWithOptions(self.window.bounds.size, YES, 1);
-            [self.window drawViewHierarchyInRect:self.window.bounds afterScreenUpdates:YES];
+            [self.window.layer renderInContext:UIGraphicsGetCurrentContext()];
             UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
             UIGraphicsEndImageContext();
             [UIImagePNGRepresentation(img) writeToFile:@"/var/mobile/Library/Caches/homelab-snapshot.png" atomically:YES];
