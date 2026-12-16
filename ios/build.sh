@@ -2,16 +2,17 @@
 # Build the Homelab iPad app with Theos in Docker, then (unless --no-install) install it on the iPad.
 #   PANEL_URL=http://192.168.1.50:8099 IPAD_SSH=root@192.168.1.60 ios/build.sh [--no-install]
 # Needs: Docker, and for installing: SSH to a jailbroken iPad with dpkg + uikittools (uicache, uiopen).
-# Fonts come from ../fonts (Inter by default; see fonts/make_fonts.py to use another font).
+# Fonts come from $FONTS_DIR (default ../fonts = Inter; see fonts/make_fonts.py to use another font).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP=$PWD/app
 PANEL_URL=${PANEL_URL:-http://192.168.1.50:8099}
 IPAD_SSH=${IPAD_SSH:-ipad}
+FONTS_DIR=${FONTS_DIR:-../fonts}
 docker image inspect panel-theos >/dev/null 2>&1 || docker build -q -t panel-theos build
 
 # resources generated at build time (fonts + chime + icons)
-cp ../fonts/Panel-{Light,Regular,Medium,Semibold,Bold}.ttf "$APP/Resources/"
+cp "$FONTS_DIR"/Panel-{Light,Regular,Medium,Semibold,Bold}.ttf "$APP/Resources/"
 python3 assets/make_chime.py "$APP/Resources/chime.wav"
 if [ ! -f "$APP/Resources/Icon-76@2x.png" ] || [ assets/icon.html -nt "$APP/Resources/Icon-76@2x.png" ]; then
   for spec in 29:Icon-29 58:Icon-29@2x 40:Icon-40 80:Icon-40@2x 76:Icon-76 152:Icon-76@2x; do
