@@ -778,13 +778,19 @@ static const CGFloat kBarH = 64;
     if (![A[@"can_act"] boolValue]) [L note:@"Only the panel iPad can run actions." color:[HLTheme warnText]];
     else if (![A[@"runner"] boolValue]) [L note:@"The action runner on the server isn't running." color:[HLTheme warnText]];
 
-    [L section:@"Pi-hole"];
-    [L row:@"Pause blocking for 5 min" right:nil detail:[self statusFor:@"pihole-pause"] dot:nil
- accessory:[self actionButton:@"pihole-pause" title:@"Pause" color:[HLTheme accent] body:@{@"action": @"pihole-pause"}
-                      confirm:@"Pause Pi-hole blocking?" detail:@"Ads and trackers won't be blocked for 5 minutes."]];
-    [L row:@"Resume blocking now" right:nil detail:[self statusFor:@"pihole-resume"] dot:nil
- accessory:[self actionButton:@"pihole-resume" title:@"Resume" color:[HLTheme accent] body:@{@"action": @"pihole-resume"}
-                      confirm:@"Resume blocking?" detail:@"Turns blocking back on now."]];
+    int ph = (int)HLNum(A[@"piholes"]), pm = HLNum(A[@"pause_min"]) > 0 ? (int)HLNum(A[@"pause_min"]) : 5;
+    NSString *which = ph > 1 ? [NSString stringWithFormat:@"all %d Pi-holes", ph] : @"Pi-hole";
+    if (ph > 0) {
+        [L section:@"Pi-hole"];
+        [L row:[NSString stringWithFormat:@"Pause blocking%@ for %d min", ph > 1 ? [NSString stringWithFormat:@" on all %d", ph] : @"", pm]
+         right:nil detail:[self statusFor:@"pihole-pause"] dot:nil
+     accessory:[self actionButton:@"pihole-pause" title:@"Pause" color:[HLTheme accent] body:@{@"action": @"pihole-pause"}
+                          confirm:[NSString stringWithFormat:@"Pause %@?", which]
+                           detail:[NSString stringWithFormat:@"Ads and trackers won't be blocked for %d minutes.", pm]]];
+        [L row:@"Resume blocking now" right:nil detail:[self statusFor:@"pihole-resume"] dot:nil
+     accessory:[self actionButton:@"pihole-resume" title:@"Resume" color:[HLTheme accent] body:@{@"action": @"pihole-resume"}
+                          confirm:@"Resume blocking?" detail:[NSString stringWithFormat:@"Turns blocking back on for %@ now.", which]]];
+    }
 
     [L section:@"Run now"];
     for (NSDictionary *j in A[@"jobs"]) {

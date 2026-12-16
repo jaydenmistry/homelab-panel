@@ -316,7 +316,9 @@ function renderActions() {
   if (!A || TAB !== "actions") return;
   var h = "<h1>Actions</h1>", r, i, k, lock = !A.can_act ? "Only the panel iPad can run actions" : !A.runner ? "The action runner on the server isn't running" : "";
   if (lock) h += '<p style="margin-top:8px;font-size:14px;color:#ff9f0a">' + lock + '</p>';
-  h += group("Pi-hole", item("Pause blocking for 5 min", null, status("pihole-pause"), btn("pihole-pause", "Pause")) +
+  var ph = A.piholes || 0, pm = A.pause_min || 5;
+  WORDS["pihole-pause"] = ["Pause " + (ph > 1 ? "all " + ph + " Pi-holes" : "Pi-hole") + "?", "Ads and trackers won't be blocked for " + pm + " minutes."];
+  if (ph) h += group("Pi-hole", item("Pause blocking" + (ph > 1 ? " on all " + ph : "") + " for " + pm + " min", null, status("pihole-pause"), btn("pihole-pause", "Pause")) +
                         item("Resume blocking now", null, status("pihole-resume"), btn("pihole-resume", "Resume")));
   r = ""; for (i = 0; i < A.jobs.length; i++) r += item(esc(A.jobs[i].label), null, status("run:" + A.jobs[i].id), btn("run:" + A.jobs[i].id, "Run"));
   h += group("Run now", r);
