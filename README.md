@@ -44,7 +44,7 @@ breaks, and offers a handful of carefully fenced buttons for the things I'd othe
   after a crash, a reboot or two minutes in another app. Uptime Kuma alerts if the iPad itself goes quiet.
 - **A Prometheus-to-JSON API with no dependencies.** About 600 lines of standard-library Python
   turn a few dozen PromQL queries into one versioned state document and push changes to clients by long-polling.
-- **Alerting a human can read.** Prometheus rules are rewritten into sentences ("ridge disk is
+- **Alerting a human can read.** Prometheus rules are rewritten into sentences ("vault disk is
   failing"), ranked by severity, and summarized Home-app style. Critical alerts take over the screen,
   chime only during waking hours and repeat until acknowledged.
 - **Remote actions with least privilege.** Pause Pi-hole, re-run jobs, restart a container only while
