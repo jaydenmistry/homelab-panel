@@ -14,7 +14,11 @@ changes. Hosts and labels come from panel.json (see panel.example.json).
   GET  /api/actions      what the panel may run right now (see runner/)
   POST /api/action       queue an action      (only from PANEL_IPAD_IP)
   POST /api/settings     theme / mute         (only from PANEL_IPAD_IP)
-  GET  /healthz
+  GET  /api/ipad         200 if the panel iPad checked in within PANEL_IPAD_STALE s, else 503 (for Uptime Kuma)
+  GET  /api/runner/health  200 if the action runner reported in the last 10 min, else 503
+  GET  /healthz          200 if the state was rebuilt from Prometheus in the last 2 min, else 503
+
+PANEL_DEMO=1 serves a made-up homelab instead (demo.py): no Prometheus or config needed.
 """
 import hashlib, json, math, os, re, secrets, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -31,9 +35,16 @@ DATA = Path(os.environ.get("PANEL_DATA", "/data"))
 APP = Path(__file__).parent
 IPAD = os.environ.get("PANEL_IPAD_IP", "192.168.1.60")   # the only client allowed to change anything
 FONTS = Path(os.environ.get("PANEL_FONTS", str(APP / "fonts")))
+DEMO = os.environ.get("PANEL_DEMO") == "1"
+IPAD_STALE = int(os.environ.get("PANEL_IPAD_STALE", "900"))
+LAST = {"ipad": 0.0, "build": 0.0}
+if DEMO:
+    import demo
 
 
 def load_config():
+    if DEMO:
+        return {"hosts": [{"id": h["id"], "title": h["title"], "subtitle": h["subtitle"]} for h in demo.HOSTS]}
     for p in (os.environ.get("PANEL_CONFIG"), APP / "panel.json", APP / "panel.example.json"):
         if p and Path(p).is_file():
             return json.loads(Path(p).read_text())
@@ -231,6 +242,10 @@ def history(n=40):
 def build_state():
     now = datetime.now(timezone.utc)
     st = settings()
+    if DEMO:
+        rise, sett = sun_times(now.astimezone(TZ).date())
+        return demo.state(st, {"rise": rise.isoformat(), "set": sett.isoformat()}, theme_now(st["theme"], now),
+                          str(TZ), PLACE)
     up = by_host('up{job="node"}')
     uptime = by_host('time() - node_boot_time_seconds')
     cpu = by_host('100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m])))')
@@ -356,6 +371,8 @@ def hardware(hid):
 
 
 def host_detail(hid):
+    if DEMO:
+        return demo.host(hid)
     if hid not in {h[0] for h in HOSTS}:
         return None
     kuma = {h[0]: h[3] for h in HOSTS}[hid]
@@ -411,6 +428,7 @@ def loop():
     while True:
         try:
             s = build_state()
+            LAST["build"] = time.time()
             with COND:
                 STATE = s
                 COND.notify_all()   # events waiters re-check v themselves; refresh waiters need every rebuild
@@ -434,6 +452,8 @@ def runner_status():
 
 
 def actions_view():
+    if DEMO:
+        return demo.actions()
     st = runner_status()
     restarts = []
     for hid, *_ in HOSTS:
@@ -445,6 +465,7 @@ def actions_view():
     except Exception:
         log = []
     return {"runner": st.get("alive", False), "checked": st.get("checked"),
+            "piholes": st.get("piholes", 0), "pause_min": st.get("pause_min", 5),
             "restart_hosts": {h: v.get("ok", False) for h, v in st.get("hosts", {}).items()},
             "jobs": [{"id": k, "label": v} for k, v in st.get("jobs", {}).items()],
             "restarts": restarts, "recent": list(reversed(log))}
@@ -460,6 +481,8 @@ def enqueue(body, client):
     elif a not in ("pihole-pause", "pihole-resume"):
         return None
     req["id"] = secrets.token_hex(8)
+    if DEMO:
+        return demo.enqueue(body, req["id"])
     QUEUE.mkdir(parents=True, exist_ok=True)
     tmp = QUEUE / f".{req['id']}.tmp"
     tmp.write_text(json.dumps(req))
@@ -484,7 +507,14 @@ class H(BaseHTTPRequestHandler):
 
     def from_ipad(self):
         # direct LAN connection from the iPad only; anything via Traefik has X-Forwarded-For
+        if DEMO:
+            return True
         return self.client_address[0] == IPAD and "X-Forwarded-For" not in self.headers
+
+    def handle_one_request(self):
+        if self.client_address[0] == IPAD:
+            LAST["ipad"] = time.time()
+        return super().handle_one_request()
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
@@ -509,7 +539,22 @@ class H(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(u.query)
         try:
             if u.path == "/healthz":
-                return self.send(200 if STATE else 503, {"ok": bool(STATE), "v": STATE.get("v")})
+                age = time.time() - LAST["build"]
+                ok = bool(STATE) and age < 120
+                return self.send(200 if ok else 503, {"ok": ok, "v": STATE.get("v"), "built_s_ago": round(age)})
+            if u.path == "/api/ipad":
+                age = time.time() - LAST["ipad"] if LAST["ipad"] else None
+                ok = DEMO or (age is not None and age < IPAD_STALE)
+                return self.send(200 if ok else 503, {"ok": ok, "last_seen_s_ago": None if age is None else round(age)})
+            if u.path == "/api/runner/health":
+                ok = DEMO or runner_status().get("alive", False)
+                return self.send(200 if ok else 503, {"ok": ok})
+            if DEMO and u.path == "/api/demo":
+                sc = qs.get("scenario", [""])[0]
+                if sc in ("normal", "critical"):
+                    demo.SCENARIO["name"] = sc
+                    KICK.set()
+                return self.send(200, demo.SCENARIO)
             if u.path == "/api/state":
                 return self.send(200, STATE) if STATE else self.send(503, {"error": "warming up"})
             if u.path == "/api/events":
@@ -528,8 +573,12 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/actions":
                 return self.send(200, {**actions_view(), "can_act": self.from_ipad()})
             if u.path == "/api/history":
+                if DEMO:
+                    return self.send(200, demo.history())
                 return self.send(200, {"active": STATE.get("alerts", []), "history": history()})
             m = re.fullmatch(r"/api/action/([a-f0-9]{16})", u.path)
+            if m and DEMO:
+                return self.send(200, demo.result(m.group(1)))
             if m:
                 f = RESULTS / f"{m.group(1)}.json"
                 return self.send(200, json.loads(f.read_text())) if f.is_file() else self.send(200, {"status": "queued"})
@@ -559,4 +608,4 @@ if __name__ == "__main__":
     DATA.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=loop, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
-    ThreadingHTTPServer(("0.0.0.0", 8099), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PANEL_PORT", "8099"))), H).serve_forever()
