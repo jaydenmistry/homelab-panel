@@ -186,9 +186,9 @@ static const CGFloat kBarH = 64;
     _pullLabel.frame = CGRectMake(0, -44, W, 24);
     _spinner.center = CGPointMake(W / 2, -30);
 
-    _clock.frame = CGRectMake(p, 22, 400, 72);
-    _date.frame = CGRectMake(p + 2, 98, 420, 22);
-    _weather.frame = CGRectMake(p + 2, 122, 420, 22);
+    _clock.frame = CGRectMake(p, 14, 520, 92);
+    _date.frame = CGRectMake(p + 2, 104, 420, 22);
+    _weather.frame = CGRectMake(p + 2, 128, 420, 22);
     _sumTitle.frame = CGRectMake(W - p - 560, 30, 560, 30);
     _sumLine.frame = CGRectMake(W - p - 560, 66, 560, 20);
     _sumMore.frame = CGRectMake(W - p - 560, 88, 560, 40);
@@ -230,7 +230,7 @@ static const CGFloat kBarH = 64;
     self.view.backgroundColor = [HLTheme bg];
     _gradient.colors = @[(id)[HLTheme bgTop].CGColor, (id)[HLTheme bg].CGColor, (id)[HLTheme bgBottom].CGColor];
     _gradient.locations = @[@0, @0.5, @1];
-    _clock.font = [HLTheme numFont:76 weight:300]; _clock.textColor = [HLTheme text];
+    _lastMinute = nil; [self tick];   // re-color the clock
     _date.font = [HLTheme font:18 weight:500]; _date.textColor = [HLTheme sub];
     _weather.font = [HLTheme font:18 weight:500]; _weather.textColor = [HLTheme text];
     _sumTitle.font = [HLTheme font:26 weight:600]; _sumTitle.textColor = [HLTheme text];
@@ -260,17 +260,42 @@ static const CGFloat kBarH = 64;
 
 - (void)tick {
     NSDate *now = [NSDate date];
-    static NSDateFormatter *hm, *day;
+    static NSDateFormatter *h, *m, *sec, *ap, *day;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        hm = [NSDateFormatter new]; hm.dateFormat = @"h:mm";
+        h = [NSDateFormatter new]; h.dateFormat = @"h";
+        m = [NSDateFormatter new]; m.dateFormat = @"mm";
+        sec = [NSDateFormatter new]; sec.dateFormat = @"ss";
+        ap = [NSDateFormatter new]; ap.dateFormat = @"a";
         day = [NSDateFormatter new]; day.dateFormat = @"EEEE, MMMM d";
     });
-    NSString *m = [hm stringFromDate:now];
-    if ([m isEqualToString:_lastMinute]) return;
-    _lastMinute = m;
-    _clock.text = m;
-    _date.text = [day stringFromDate:now];
+    // Home-app style: semibold, proportional digits (so "1"s sit tight), slightly tightened,
+    // colons raised to sit centered between the digits, then dimmer seconds and a small AM/PM.
+    CGFloat big = 80, small = 36;
+    UIFont *bigF = [HLTheme font:big weight:600], *smallF = [HLTheme font:small weight:600];
+    UIFont *apF = [HLTheme font:26 weight:600];
+    UIColor *main = [HLTheme text], *dim = [HLTheme sub];
+    NSMutableAttributedString *t = [NSMutableAttributedString new];
+    // kern applies after EVERY character of a run, so `gap` (space after the run) goes on its last char only
+    void (^add)(NSString *, UIFont *, UIColor *, CGFloat, CGFloat, CGFloat) =
+        ^(NSString *str, UIFont *f, UIColor *c, CGFloat kern, CGFloat gap, CGFloat lift) {
+        for (NSUInteger i = 0; i < str.length; i++) {
+            BOOL last = i + 1 == str.length;
+            [t appendAttributedString:[[NSAttributedString alloc] initWithString:[str substringWithRange:NSMakeRange(i, 1)]
+                attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: c,
+                             NSKernAttributeName: @(last ? gap : kern), NSBaselineOffsetAttributeName: @(lift)}]];
+        }
+    };
+    add([h stringFromDate:now], bigF, main, -1.5, -1, 0);
+    add(@":", bigF, main, 0, -1, big * 0.07);
+    add([m stringFromDate:now], bigF, main, -1.5, 3, 0);
+    add(@":", smallF, dim, 0, 0, small * 0.07);
+    add([sec stringFromDate:now], smallF, dim, -0.5, 7, 0);
+    add([ap stringFromDate:now], apF, dim, 0, 0, 0);
+    _clock.attributedText = t;
+
+    NSString *d = [day stringFromDate:now];
+    if (![d isEqualToString:_lastMinute]) { _lastMinute = d; _date.text = d; }
 }
 
 #pragma mark - state
