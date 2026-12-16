@@ -112,10 +112,10 @@ groups:
         annotations: { summary: "Tailscale to {{ $labels.peer }} is relayed (DERP)" }
 
       - alert: HighTemperature
-        expr: max by (host) (node_hwmon_temp_celsius) > 85
+        expr: max by (host) (node_hwmon_temp_celsius) * 9 / 5 + 32 > 185    # 85 °C, shown in °F
         for: 10m
         labels: { severity: warning }
-        annotations: { summary: "{{ $labels.host }} at {{ $value }}°C" }
+        annotations: { summary: "{{ $labels.host }} at {{ $value | printf \"%.0f\" }}°F" }
 
       - alert: TextfileStale
         expr: time() - homelab_textfile_last_run_timestamp_seconds > 600

@@ -41,11 +41,11 @@ a{color:#0a84ff;text-decoration:none}
 .warn .dot,.dot.warn{background:#ff9f0a}.crit .dot,.dot.crit{background:#ff3b30}.dot.unknown{background:#8e8e93}
 .row{height:30px;line-height:30px;margin-top:2px;position:relative}
 .row .l{position:absolute;left:0;width:44px;font-size:13px;color:#8e8e93;font-weight:500}
-.row .b{position:absolute;left:52px;right:56px;top:11px;height:8px;border-radius:4px;background:#e5e5ea;overflow:hidden}
+.row .b{position:absolute;left:52px;right:64px;top:11px;height:8px;border-radius:4px;background:#e5e5ea;overflow:hidden}
 .dark .row .b{background:#2c2c2e}
 .row .b i{display:block;height:8px;border-radius:4px;background:#0a84ff;-webkit-transition:width .8s ease}
 .row .b i.mid{background:#ff9f0a}.row .b i.hi{background:#ff3b30}
-.row .v{position:absolute;right:0;width:52px;text-align:right;font-size:15px;font-weight:600}
+.row .v{position:absolute;right:0;width:60px;text-align:right;font-size:15px;font-weight:600}
 .foot{position:absolute;left:18px;right:18px;bottom:14px;font-size:13px;color:#8e8e93;font-weight:500}
 .foot span{margin-right:16px}
 #chips{clear:both;padding-top:2px}
@@ -146,11 +146,11 @@ function tick() {
 }
 
 /* ---------------- overview ---------------- */
-function bar(label, v, unit) {
+function bar(label, v, unit, shown) {
   if (v == null) return '<div class="row"><span class="l">' + label + '</span><div class="b"></div><span class="v dim">n/a</span></div>';
   var cls = v > 85 ? "hi" : (v > 70 ? "mid" : "");
   return '<div class="row"><span class="l">' + label + '</span><div class="b"><i class="' + cls + '" style="width:' +
-    Math.max(2, Math.min(100, v)) + '%"></i></div><span class="v">' + Math.round(v) + unit + '</span></div>';
+    Math.max(2, Math.min(100, v)) + '%"></i></div><span class="v">' + Math.round(shown == null ? v : shown) + unit + '</span></div>';
 }
 function upt(s) { return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
 function render() {
@@ -170,7 +170,7 @@ function render() {
       '<div class="name">' + esc(h.title) + '</div><div class="sub">' + esc(h.subtitle) + '</div>' +
       '<div class="pill ' + h.state + '"><span class="dot"></span>' + status + '</div><div style="height:10px"></div>' +
       bar("CPU", h.cpu, "%") + bar("RAM", h.ram, "%") +
-      (h.temp_c != null ? bar("Temp", h.temp_c, "°") : bar("Disk", h.disk, "%")) +
+      (h.temp_c != null ? bar("Temp", h.temp_c, "°F", h.temp_c * 9 / 5 + 32) : bar("Disk", h.disk, "%")) +
       '<div class="foot"><span>up ' + upt(h.uptime_s) + '</span><span>' + h.apps_running + '/' + h.apps_total +
       ' apps</span><span>' + h.tailscale + '</span></div></div>';
   }
@@ -277,7 +277,7 @@ function openHost(id) {
     r = "";
     for (i = 0; i < d.smart.length; i++) {
       b = []; for (k in d.smart[i].bad) b.push(k.replace(/_/g, " ") + " " + d.smart[i].bad[k]);
-      r += item(esc(d.smart[i].device.replace(/^(ata|usb|nvme)-/, "").replace(/_/g, " ")), (b.length ? '<span style="color:#ff9f0a">' + esc(b.join(", ")) + "</span>" : (d.smart[i].passed ? "Healthy" : "FAILING")) + (d.smart[i].temp_c != null ? " · " + d.smart[i].temp_c + "°" : ""));
+      r += item(esc(d.smart[i].device.replace(/^(ata|usb|nvme)-/, "").replace(/_/g, " ")), (b.length ? '<span style="color:#ff9f0a">' + esc(b.join(", ")) + "</span>" : (d.smart[i].passed ? "Healthy" : "FAILING")) + (d.smart[i].temp_c != null ? " · " + Math.round(d.smart[i].temp_c * 9 / 5 + 32) + "°F" : ""));
     }
     h += group("Drive health", r);
     h += group("Monitors", item(d.monitors.up + " of " + d.monitors.total + " up", null, d.monitors.down.length ? esc(d.monitors.down.join(", ")) : ""));

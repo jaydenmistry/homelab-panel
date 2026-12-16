@@ -79,8 +79,8 @@
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
     _name.frame = CGRectMake(0, 0, 48, h);
-    _value.frame = CGRectMake(w - 56, 0, 56, h);
-    _track.frame = CGRectMake(54, (h - 8) / 2, w - 54 - 66, 8);
+    _value.frame = CGRectMake(w - 64, 0, 64, h);
+    _track.frame = CGRectMake(54, (h - 8) / 2, w - 54 - 74, 8);
     _fill.frame = CGRectMake(0, 0, _na ? 0 : MAX(4, _track.bounds.size.width * MIN(100, _pct) / 100), 8);
 }
 - (void)setPercent:(double)pct display:(double)display suffix:(NSString *)suffix na:(BOOL)na animated:(BOOL)animated {
@@ -176,7 +176,7 @@ static NSString *uptime(double s) {
     [_ram setPercent:HLNum(h[@"ram"]) display:HLNum(h[@"ram"]) suffix:@"%" na:NO animated:animated];
     if (h[@"temp_c"] && h[@"temp_c"] != [NSNull null]) {
         _third.name.text = @"Temp";
-        [_third setPercent:HLNum(h[@"temp_c"]) display:HLNum(h[@"temp_c"]) suffix:@"°" na:NO animated:animated];
+        [_third setPercent:HLNum(h[@"temp_c"]) display:HLNum(h[@"temp_c"]) * 9 / 5 + 32 suffix:@"°F" na:NO animated:animated];
     } else {
         _third.name.text = @"Disk";
         [_third setPercent:HLNum(h[@"disk"]) display:HLNum(h[@"disk"]) suffix:@"%" na:NO animated:animated];

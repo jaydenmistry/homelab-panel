@@ -627,7 +627,7 @@ static const CGFloat kBarH = 64;
             NSString *name = [[HLStr(x[@"device"]) stringByReplacingOccurrencesOfString:@"_" withString:@" "]
                               stringByReplacingOccurrencesOfString:@"-0:0" withString:@""];
             for (NSString *pre in @[@"ata-", @"usb-", @"nvme-"]) if ([name hasPrefix:pre]) name = [name substringFromIndex:pre.length];
-            NSString *t = x[@"temp_c"] != [NSNull null] && x[@"temp_c"] ? [NSString stringWithFormat:@" · %.0f°", HLNum(x[@"temp_c"])] : @"";
+            NSString *t = x[@"temp_c"] != [NSNull null] && x[@"temp_c"] ? [NSString stringWithFormat:@" · %.0f°F", HLNum(x[@"temp_c"]) * 9 / 5 + 32] : @"";
             NSString *status = bad.count ? [bad componentsJoinedByString:@", "] : ([x[@"passed"] boolValue] ? @"Healthy" : @"FAILING");
             UIColor *c = bad.count ? [HLTheme warnText] : ([x[@"passed"] boolValue] ? [HLTheme sub] : [HLTheme crit]);
             NSMutableAttributedString *r = [[NSMutableAttributedString alloc] initWithString:status attributes:@{
