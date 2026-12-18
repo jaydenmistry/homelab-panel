@@ -79,6 +79,11 @@ def scalar(q, default=None):
     return float(r[0]["value"][1]) if r else default
 
 
+def labels_of(q):
+    r = prom(q)
+    return r[0]["metric"] if r else {}
+
+
 def series(q, hours=24, step=1800):
     end = time.time()
     url = (f"{PROM}/api/v1/query_range?query={urllib.parse.quote(q)}"
@@ -293,12 +298,15 @@ def build_state():
     mon_tot = scalar('count(monitor_status{monitor_type!="group"})', 0)
 
     wan = scalar(f'min(homelab_wan_ping_ok{{host="{LOCAL_HOST}"}})')
+    on_backup = scalar(f'max(homelab_wan_failover_active{{host="{LOCAL_HOST}"}})') == 1
+    backup_isp = labels_of(f'homelab_wan_link_up{{host="{LOCAL_HOST}",link="backup"}}').get("isp", "") if on_backup else ""
     vpn = scalar(f'min(monitor_status{{monitor_name=~"{VPN_RE}"}})')
     dns_down = scalar('count(monitor_status{monitor_name=~"(?i).*pi-?hole.*dns.*", monitor_name!~"(?i).*sync.*"} == 0)', 0)
     relayed = [p for p in TS_PEER.values() if direct.get(p) != 1]
     oldest_backup = scalar('max(time() - homelab_backup_last_success_timestamp_seconds)')
     chips = [
-        {"id": "internet", "label": "Internet", "state": "ok" if wan == 1 else ("crit" if wan == 0 else "unknown")},
+        {"id": "internet", "label": f"Internet · {backup_isp} backup".replace("  ", " ") if on_backup else "Internet",
+         "state": "crit" if wan == 0 else ("warn" if on_backup else ("ok" if wan == 1 else "unknown"))},
         {"id": "vpn", "label": "VPN", "state": "ok" if vpn == 1 else ("crit" if vpn == 0 else "unknown")},
         {"id": "dns", "label": DNS_LABEL, "state": "ok" if not dns_down else "crit"},
         {"id": "tailscale", "label": "Tailscale · all direct" if not relayed else f"Tailscale · {', '.join(relayed)} relayed",
