@@ -32,6 +32,44 @@
 - (void)removeFromSuperview { [_link invalidate]; _link = nil; [super removeFromSuperview]; }
 @end
 
+#pragma mark - HLBatteryView
+
+@implementation HLBatteryView {
+    double _level;
+}
++ (instancetype)battery {
+    HLBatteryView *v = [[HLBatteryView alloc] initWithFrame:CGRectMake(0, 0, 25, 12)];
+    v.opaque = NO; v.backgroundColor = [UIColor clearColor]; v.userInteractionEnabled = NO;
+    v.contentMode = UIViewContentModeRedraw;
+    return v;
+}
++ (CGFloat)widthPlugged:(BOOL)plugged { return plugged ? 32 : 25; }
+- (void)setInfo:(NSDictionary *)b {
+    _level = MAX(0, MIN(100, HLNum(b[@"level"])));
+    _plugged = [b[@"plugged"] boolValue];
+    [self setNeedsDisplay];
+}
+- (void)drawRect:(CGRect)r {
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    UIColor *line = [[HLTheme text] colorWithAlphaComponent:0.4];
+    [line setStroke];
+    UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, 21, 11) cornerRadius:3];
+    body.lineWidth = 1; [body stroke];
+    [line setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(22.5, 4, 1.8, 4) cornerRadius:0.9] fill];
+    UIColor *fill = _level <= 10 ? [HLTheme crit] : _level <= 20 ? [HLTheme warn] : _plugged ? [HLTheme ok] : [HLTheme text];
+    [fill setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 2, MAX(1, round(17 * _level / 100)), 8) cornerRadius:1.5] fill];
+    if (_plugged) {
+        CGContextMoveToPoint(c, 30.2, 0); CGContextAddLineToPoint(c, 26, 6.8); CGContextAddLineToPoint(c, 28.6, 6.8);
+        CGContextAddLineToPoint(c, 27.6, 12); CGContextAddLineToPoint(c, 31.8, 5); CGContextAddLineToPoint(c, 29.2, 5);
+        CGContextClosePath(c);
+        CGContextSetFillColorWithColor(c, [HLTheme text].CGColor);
+        CGContextFillPath(c);
+    }
+}
+@end
+
 #pragma mark - HLDot
 
 @implementation HLDot
@@ -100,7 +138,8 @@
 #pragma mark - HLCardView
 
 @implementation HLCardView {
-    UILabel *_title, *_subtitle, *_pillText, *_foot;
+    UILabel *_title, *_subtitle, *_pillText, *_foot, *_battText;
+    HLBatteryView *_batt;
     UIView *_pill;
     HLDot *_pillDot;
     HLBarRow *_cpu, *_ram, *_third;
@@ -112,14 +151,15 @@
         self.layer.cornerRadius = 22;
         self.layer.shadowOffset = CGSizeMake(0, 6);
         self.layer.shadowRadius = 14;
-        _title = [UILabel new]; _subtitle = [UILabel new]; _foot = [UILabel new];
+        _title = [UILabel new]; _subtitle = [UILabel new]; _foot = [UILabel new]; _battText = [UILabel new];
+        _batt = [HLBatteryView battery]; _batt.hidden = _battText.hidden = YES;
         _pill = [UIView new]; _pill.layer.cornerRadius = 14;
         _pillDot = [HLDot dotWithColor:[HLTheme ok] size:8];
         _pillText = [UILabel new];
         [_pill addSubview:_pillDot]; [_pill addSubview:_pillText];
         _cpu = [HLBarRow new]; _ram = [HLBarRow new]; _third = [HLBarRow new];
         _cpu.name.text = @"CPU"; _ram.name.text = @"RAM";
-        for (UIView *v in @[_title, _subtitle, _pill, _cpu, _ram, _third, _foot]) [self addSubview:v];
+        for (UIView *v in @[_title, _subtitle, _batt, _battText, _pill, _cpu, _ram, _third, _foot]) [self addSubview:v];
         [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tap)]];
         [self restyle];
     }
@@ -140,6 +180,8 @@
     self.layer.borderColor = [[HLTheme colorFor:_state] colorWithAlphaComponent:[HLTheme dark] ? 0.55 : 0.45].CGColor;
     _title.font = [HLTheme font:23 weight:600]; _title.textColor = [HLTheme text];
     _subtitle.font = [HLTheme font:14 weight:400]; _subtitle.textColor = [HLTheme sub];
+    _battText.font = _subtitle.font; _battText.textColor = [HLTheme sub];
+    [_batt setNeedsDisplay];
     _foot.font = [HLTheme font:14 weight:500]; _foot.textColor = [HLTheme sub];
     _pill.backgroundColor = [HLTheme track];
     _pillText.font = [HLTheme font:14 weight:600];
@@ -152,6 +194,12 @@
     CGFloat w = self.bounds.size.width, h = self.bounds.size.height, p = 20;
     _title.frame = CGRectMake(p, 16, w - 2 * p - 150, 28);
     _subtitle.frame = CGRectMake(p, 44, w - 2 * p, 18);
+    if (!_batt.hidden) {
+        CGFloat sw = MIN([_subtitle sizeThatFits:CGSizeMake(w, 18)].width, w - 2 * p - 120), bw = [HLBatteryView widthPlugged:_batt.plugged];
+        _subtitle.frame = CGRectMake(p, 44, sw + 1, 18);
+        _batt.frame = CGRectMake(p + sw + 12, 47, bw, 12);
+        _battText.frame = CGRectMake(p + sw + 12 + bw + 5, 44, 60, 18);
+    }
     CGSize ps = [_pillText sizeThatFits:CGSizeMake(200, 20)];
     _pill.frame = CGRectMake(w - p - (ps.width + 34), 16, ps.width + 34, 28);
     _pillDot.frame = CGRectMake(12, 10, 8, 8);
@@ -170,6 +218,9 @@ static NSString *uptime(double s) {
     _state = [HLTheme stateFrom:HLStr(h[@"state"])];
     _title.text = HLStr(h[@"title"]);
     _subtitle.text = HLStr(h[@"subtitle"]);
+    NSDictionary *b = [h[@"battery"] isKindOfClass:[NSDictionary class]] ? h[@"battery"] : nil;
+    _batt.hidden = _battText.hidden = b == nil;
+    if (b) { [_batt setInfo:b]; _battText.text = [NSString stringWithFormat:@"%.0f%%", HLNum(b[@"level"])]; }
     _pillText.text = !reachable ? @"Unreachable" : crit ? [NSString stringWithFormat:@"%d critical", crit]
                    : warn ? [NSString stringWithFormat:@"%d warning%@", warn, warn > 1 ? @"s" : @""] : @"Healthy";
     [_cpu setPercent:HLNum(h[@"cpu"]) display:HLNum(h[@"cpu"]) suffix:@"%" na:NO animated:animated];

@@ -84,6 +84,47 @@ def labels_of(q):
     return r[0]["metric"] if r else {}
 
 
+def device_batteries():
+    """Chips for battery devices that aren't hosts (e.g. the iPad running this panel), from the
+    homelab_device_battery_* metrics a poller writes (one series set per device label)."""
+    dev = {}
+    for x in prom('{__name__=~"homelab_device_battery_.+"}'):
+        k = x["metric"].get("device")
+        if k:
+            d = dev.setdefault(k, {"name": x["metric"].get("name", k)})
+            d[x["metric"]["__name__"][len("homelab_device_battery_"):]] = float(x["value"][1])
+    falling = {x["metric"]["device"] for x in prom('delta(homelab_device_battery_level_percent[30m]) < -3')}
+    worn_fast = {x["metric"]["device"] for x in prom(
+        '100 * (homelab_device_battery_max_capacity_mah offset 7d - homelab_device_battery_max_capacity_mah)'
+        ' / homelab_device_battery_design_capacity_mah > 2')}
+    chips = []
+    for k, d in sorted(dev.items()):
+        lvl = d.get("level_percent")
+        if lvl is None or time.time() - d.get("sample_timestamp_seconds", 0) > 1800:
+            chips.append({"id": f"battery-{k}", "label": f"{d['name']} · no battery data", "state": "unknown"})
+            continue
+        plugged = d.get("external_connected") == 1
+        notes = []
+        if plugged and 0 < d.get("adapter_current_ma", 0) <= 1000:
+            notes.append("weak charger")
+        if plugged and k in falling:
+            notes.append("draining while plugged in")
+        if d.get("temperature_celsius", 0) > 35:
+            notes.append(f"hot {d['temperature_celsius'] * 9 / 5 + 32:.0f}°F")
+        health = 100 * d.get("max_capacity_mah", 0) / d["design_capacity_mah"] if d.get("design_capacity_mah") else None
+        if k in worn_fast:
+            notes.append(f"health dropping fast ({health:.0f}%)")
+        elif health is not None and health < 80:
+            notes.append(f"health {health:.0f}%")
+        if not plugged and lvl <= 20:
+            notes.append("low")
+        crit = lvl <= 10 and (not plugged or k in falling)
+        chips.append({"id": f"battery-{k}", "label": " · ".join([f"{d['name']} {lvl:.0f}%"] + notes),
+                      "state": "crit" if crit else ("warn" if notes else "ok"),
+                      "battery": {"level": round(lvl), "plugged": plugged, "charging": d.get("charging") == 1}})
+    return chips
+
+
 def series(q, hours=24, step=1800):
     end = time.time()
     url = (f"{PROM}/api/v1/query_range?query={urllib.parse.quote(q)}"
@@ -262,6 +303,9 @@ def build_state():
     tot = by_host('count by (host) (homelab_container_running)')
     unh = by_host('count by (host) (homelab_container_health == 0)')
     direct = by_host('homelab_tailscale_peer_direct', key="peer")
+    bat = by_host('max by (host) (node_power_supply_capacity)')
+    ac = by_host('max by (host) (node_power_supply_online)')
+    chg = by_host('max by (host) (node_power_supply_info{status="Charging"})')
     spark = series('100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[30m])))')
     al = alerts()
     track_history(al)
@@ -283,6 +327,8 @@ def build_state():
             "apps_unhealthy": int(unh.get(hid, 0)),
             "tailscale": "local" if hid not in TS_PEER else ("direct" if direct.get(TS_PEER[hid]) == 1 else "relayed"),
             "cpu_24h": spark.get(hid, []),
+            "battery": {"level": round(bat[hid]), "plugged": ac.get(hid) == 1, "charging": chg.get(hid) == 1}
+                       if hid in bat else None,
             "top_alert": mine[0]["text"] if mine else None,
         })
 
@@ -313,7 +359,7 @@ def build_state():
          "state": "ok" if not relayed else "warn"},
         {"id": "backups", "label": "Backups · all < 24 h" if (oldest_backup or 0) < 26 * 3600
          else f"Backups · oldest {int((oldest_backup or 0) // 3600)} h", "state": "ok" if (oldest_backup or 0) < 26 * 3600 else "warn"},
-    ]
+    ] + device_batteries()
     rise, sett = sun_times(now.astimezone(TZ).date())
     body = {
         "summary": {"level": level, "title": title, "more": more, "extra": max(0, len(al) - 3),
@@ -417,9 +463,20 @@ def host_detail(hid):
     backups = [{"job": x["metric"].get("exported_job", "?"), "age_h": round((time.time() - float(x["value"][1])) / 3600, 1)}
                for x in prom(f'homelab_backup_last_success_timestamp_seconds{{{sel}}}')]
     uname = prom(f'node_uname_info{{{sel}}}')
+    battery = None
+    cap = scalar(f'max(node_power_supply_capacity{{{sel}}})')
+    if cap is not None:
+        info = labels_of(f'node_power_supply_info{{{sel},type="Battery"}}')
+        full = scalar(f'max(node_power_supply_charge_full{{{sel}}})') or scalar(f'max(node_power_supply_energy_full{{{sel}}})')
+        design = (scalar(f'max(node_power_supply_charge_full_design{{{sel}}})')
+                  or scalar(f'max(node_power_supply_energy_full_design{{{sel}}})'))
+        battery = {"level": round(cap), "status": info.get("status", ""),
+                   "plugged": scalar(f'max(node_power_supply_online{{{sel}}})') == 1,
+                   "health": round(100 * full / design) if full and design else None,
+                   "cycles": int(scalar(f'max(node_power_supply_cyclecount{{{sel}}})', 0)) or None}
     return {"hardware": hardware(hid),
         "id": hid, "disks": sorted(disks, key=lambda d: d["mount"]), "smart": smart, "containers": containers,
-        "monitors": monitors, "backups": backups,
+        "monitors": monitors, "backups": backups, "battery": battery,
         "apt_upgradable": int(scalar(f'homelab_apt_upgradable{{{sel}}}', -1)),
         "reboot_required": scalar(f'homelab_reboot_required{{{sel}}}', 0) == 1,
         "kernel": uname[0]["metric"].get("release") if uname else None,

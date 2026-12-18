@@ -24,6 +24,14 @@
 - (void)restyle;
 @end
 
+// Apple-style battery glyph (12 pt tall): fill green on power, amber <= 20%, red <= 10%; bolt when plugged in.
+@interface HLBatteryView : UIView
++ (instancetype)battery;
++ (CGFloat)widthPlugged:(BOOL)plugged;
+- (void)setInfo:(NSDictionary *)b;     // {"level", "plugged", "charging"} from /api/state
+@property (nonatomic, readonly) BOOL plugged;
+@end
+
 @interface HLDot : UIView
 + (instancetype)dotWithColor:(UIColor *)c size:(CGFloat)s;
 @end

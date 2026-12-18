@@ -34,6 +34,8 @@ a{color:#0a84ff;text-decoration:none}
 .card:active{-webkit-transform:scale(.98)}
 .name{font-size:21px;font-weight:600;letter-spacing:-.3px}
 .card .sub{font-size:13px;margin-top:1px}
+.bt{margin-left:10px;white-space:nowrap}
+.batt{vertical-align:-1px;margin-right:4px}
 .pill{position:absolute;right:16px;top:16px;font-size:13px;font-weight:600;padding:5px 10px;border-radius:14px;background:#e5e5ea}
 .dark .pill{background:#2c2c2e}
 .pill.warn{color:#c77700}.dark .pill.warn{color:#ffb340}.pill.crit{color:#ff3b30}
@@ -152,6 +154,18 @@ function bar(label, v, unit, shown) {
   return '<div class="row"><span class="l">' + label + '</span><div class="b"><i class="' + cls + '" style="width:' +
     Math.max(2, Math.min(100, v)) + '%"></i></div><span class="v">' + Math.round(shown == null ? v : shown) + unit + '</span></div>';
 }
+function batt(b) {   // Apple-style battery glyph; green while on power, amber <= 20%, red <= 10%
+  if (!b) return "";
+  var w = Math.max(1, Math.round(17 * b.level / 100)),
+      c = b.level <= 10 ? "#ff3b30" : b.level <= 20 ? "#ff9f0a" : b.plugged ? "#34c759" : "currentColor";
+  var vw = b.plugged ? 32 : 25;
+  return '<svg class="batt" width="' + vw + '" height="12" viewBox="0 0 ' + vw + ' 12">' +
+    '<rect x=".5" y=".5" width="21" height="11" rx="3" fill="none" stroke="currentColor" stroke-opacity=".4"/>' +
+    '<rect x="22.5" y="4" width="1.8" height="4" rx=".9" fill="currentColor" fill-opacity=".4"/>' +
+    '<rect x="2" y="2" width="' + w + '" height="8" rx="1.5" fill="' + c + '"/>' +
+    (b.plugged ? '<path d="M30.2 0 L26 6.8 H28.6 L27.6 12 L31.8 5 H29.2 Z" fill="currentColor"/>' : "") +
+    "</svg>";
+}
 function upt(s) { return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
 function render() {
   if (!S) return;
@@ -167,7 +181,7 @@ function render() {
     status = !h.reachable ? "Unreachable" : h.critical ? h.critical + " critical" :
              h.warnings ? h.warnings + " warning" + (h.warnings > 1 ? "s" : "") : "Healthy";
     html += '<div class="card ' + h.state + '" onclick="openHost(\'' + h.id + '\')">' +
-      '<div class="name">' + esc(h.title) + '</div><div class="sub">' + esc(h.subtitle) + '</div>' +
+      '<div class="name">' + esc(h.title) + '</div><div class="sub">' + esc(h.subtitle) + (h.battery ? '<span class="bt">' + batt(h.battery) + h.battery.level + '%</span>' : "") + '</div>' +
       '<div class="pill ' + h.state + '"><span class="dot"></span>' + status + '</div><div style="height:10px"></div>' +
       bar("CPU", h.cpu, "%") + bar("RAM", h.ram, "%") +
       (h.temp_c != null ? bar("Temp", h.temp_c, "°F", h.temp_c * 9 / 5 + 32) : bar("Disk", h.disk, "%")) +
@@ -177,7 +191,7 @@ function render() {
   $("cards").innerHTML = html;
   html = "";
   for (i = 0; i < S.chips.length; i++)
-    html += '<span class="chip"><span class="dot ' + S.chips[i].state + '"></span>' + esc(S.chips[i].label) + '</span>';
+    html += '<span class="chip"><span class="dot ' + S.chips[i].state + '"></span>' + batt(S.chips[i].battery) + esc(S.chips[i].label) + '</span>';
   $("chips").innerHTML = html;
   var n = S.alerts.length;
   $("badge").innerHTML = n ? '<span class="badge' + (S.critical ? " crit" : "") + '">' + n + '</span>' : "";
@@ -280,6 +294,8 @@ function openHost(id) {
       r += item(esc(d.smart[i].device.replace(/^(ata|usb|nvme)-/, "").replace(/_/g, " ")), (b.length ? '<span style="color:#ff9f0a">' + esc(b.join(", ")) + "</span>" : (d.smart[i].passed ? "Healthy" : "FAILING")) + (d.smart[i].temp_c != null ? " · " + Math.round(d.smart[i].temp_c * 9 / 5 + 32) + "°F" : ""));
     }
     h += group("Drive health", r);
+    if (d.battery) h += group("Battery", item(batt(d.battery) + d.battery.level + "%", esc(d.battery.status || (d.battery.plugged ? "On power" : "On battery"))) +
+      (d.battery.health != null ? item("Health", d.battery.health + "% of design") : "") + (d.battery.cycles ? item("Cycles", d.battery.cycles) : ""));
     h += group("Monitors", item(d.monitors.up + " of " + d.monitors.total + " up", null, d.monitors.down.length ? esc(d.monitors.down.join(", ")) : ""));
     r = ""; for (i = 0; i < d.backups.length; i++) r += item(esc(d.backups[i].job), d.backups[i].age_h + " h ago");
     h += group("Backups", r);

@@ -374,9 +374,17 @@ static const CGFloat kBarH = 64;
         l.font = [HLTheme font:14 weight:500];
         l.textColor = [HLTheme text];
         CGSize s = [l sizeThatFits:CGSizeMake(400, 20)];
-        chip.frame = CGRectMake(0, 0, s.width + 40, 36);
+        CGFloat bx = 0;
+        if ([c[@"battery"] isKindOfClass:[NSDictionary class]]) {
+            HLBatteryView *b = [HLBatteryView battery];
+            [b setInfo:c[@"battery"]];
+            bx = [HLBatteryView widthPlugged:b.plugged] + 6;
+            b.frame = CGRectMake(28, 12, bx - 6, 12);
+            [chip addSubview:b];
+        }
+        chip.frame = CGRectMake(0, 0, s.width + 40 + bx, 36);
         d.center = CGPointMake(17, 18);
-        l.frame = CGRectMake(27, 0, s.width + 2, 36);
+        l.frame = CGRectMake(27 + bx, 0, s.width + 2, 36);
         [chip addSubview:d];
         [chip addSubview:l];
         [_chips addSubview:chip];
@@ -640,6 +648,17 @@ static const CGFloat kBarH = 64;
         }
     }
     NSDictionary *m = d[@"monitors"];
+    NSDictionary *bat = [d[@"battery"] isKindOfClass:[NSDictionary class]] ? d[@"battery"] : nil;
+    if (bat) {
+        [L section:@"Battery"];
+        NSString *st = HLStr(bat[@"status"]);
+        [L row:@"Charge" right:[NSString stringWithFormat:@"%.0f%% · %@", HLNum(bat[@"level"]),
+            st.length ? st : ([bat[@"plugged"] boolValue] ? @"On power" : @"On battery")]];
+        if (bat[@"health"] && bat[@"health"] != [NSNull null])
+            [L row:@"Health" right:[NSString stringWithFormat:@"%.0f%% of design", HLNum(bat[@"health"])]];
+        if (bat[@"cycles"] && bat[@"cycles"] != [NSNull null])
+            [L row:@"Cycles" right:[NSString stringWithFormat:@"%.0f", HLNum(bat[@"cycles"])]];
+    }
     [L section:@"Monitors"];
     NSArray *down = m[@"down"];
     [L row:[NSString stringWithFormat:@"%.0f of %.0f up", HLNum(m[@"up"]), HLNum(m[@"total"])] right:nil
