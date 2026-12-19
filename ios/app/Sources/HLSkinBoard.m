@@ -60,11 +60,13 @@ static UIImage *flapImage(unichar ch, CGSize sz, UIColor *color) {
 @implementation HLFlapCell {
     CALayer *_top, *_bottom;
     NSInteger _gen;              // bumps when a new target arrives, so an old spin stops
+    unichar _target;
+    UIColor *_targetColor;
 }
 - (instancetype)init {
     if ((self = [super init])) {
-        _ch = ' ';
-        _color = [UIColor whiteColor];
+        _ch = _target = ' ';
+        _color = _targetColor = [UIColor whiteColor];
         _top = [CALayer layer]; _bottom = [CALayer layer];
         _top.contentsRect = CGRectMake(0, 0, 1, 0.5);
         _bottom.contentsRect = CGRectMake(0, 0.5, 1, 0.5);
@@ -85,7 +87,8 @@ static UIImage *flapImage(unichar ch, CGSize sz, UIColor *color) {
 }
 - (void)setImage:(UIImage *)img { _top.contents = _bottom.contents = (id)img.CGImage; }
 - (void)show:(unichar)ch color:(UIColor *)color animated:(BOOL)animated delay:(CFTimeInterval)delay {
-    if (ch == _ch && [color isEqual:_color]) return;
+    if (ch == _target && [color isEqual:_targetColor]) return;   // already showing it, or spinning toward it
+    _target = ch; _targetColor = color;
     _gen++;
     NSInteger gen = _gen;
     CGSize s = self.bounds.size;

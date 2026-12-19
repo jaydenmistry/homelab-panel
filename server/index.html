@@ -99,6 +99,7 @@ a{color:#0a84ff;text-decoration:none}
 </div>
 <div id="cards"></div>
 <div id="chips"></div>
+<div id="stage"><div id="stagein"></div></div>
 
 <div class="sheet" id="s-host"><a class="close" href="javascript:void(0)" onclick="go('overview')">Done</a><div id="hostb"></div></div>
 <div class="sheet" id="s-alerts"><div id="alertsb"></div></div>
@@ -112,6 +113,7 @@ a{color:#0a84ff;text-decoration:none}
 <div id="takeover"><h1 id="toh"></h1><p id="tos"></p><ul id="tol"></ul><a id="ack" href="javascript:void(0)" onclick="ack()">Acknowledge</a></div>
 <div id="modal"><div id="mbox"><h4 id="mt"></h4><p id="mp"></p><a href="javascript:void(0)" onclick="closeModal()">Cancel</a><a class="go" id="mgo" href="javascript:void(0)">OK</a></div></div>
 <div id="err"></div>
+<script src="/themes.js"></script>
 <script>
 var S = null, TAB = "overview", HOST = null, ACKED = {}, LASTCRIT = {}, CTX = null, ARMED = false, LASTCHIME = 0,
     DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],
@@ -145,6 +147,7 @@ function tick() {
   var d = new Date();
   $("clock").innerHTML = (d.getHours() % 12 || 12) + ":" + pad(d.getMinutes());
   $("date").innerHTML = DAYS[d.getDay()] + ", " + MONTHS[d.getMonth()] + " " + d.getDate();
+  themeTick(d);
 }
 
 /* ---------------- overview ---------------- */
@@ -169,7 +172,7 @@ function batt(b) {   // Apple-style battery glyph; green while on power, amber <
 function upt(s) { return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h"; }
 function render() {
   if (!S) return;
-  document.body.className = S.theme === "dark" ? "dark" : "";
+  applyTheme(S);   // themes.js: body classes, and the overview for every theme but classic
   var w = S.weather, i, h, html = "", status;
   $("wx").innerHTML = w ? (w.temp_f + "°F · " + esc(w.text) + " · " + esc(w.place)) : "";
   $("sumt").innerHTML = esc(S.summary.title);
@@ -268,6 +271,7 @@ function go(t) {
   $("s-actions").style.display = t === "actions" ? "block" : "none";
   $("s-settings").style.display = t === "settings" ? "block" : "none";
   TAB = t; HOST = null;
+  themeRun(t === "overview");   // themes only animate while the overview is showing
   if (t === "alerts") renderAlerts();
   if (t === "actions") loadActions();
   if (t === "settings") renderSettings();
@@ -281,6 +285,7 @@ function group(title, rows) { return rows ? "<h3>" + title + "</h3><div class='g
 /* ---------------- host page ---------------- */
 function openHost(id) {
   HOST = id;
+  themeRun(false);
   get("/api/host/" + id, function (d) {
     if (!d || HOST !== id) return;
     var h = "<h1>" + esc(d.id) + "</h1>", i, r, k, b;
@@ -389,8 +394,10 @@ function poll(key, id, n) {
 function renderSettings() {
   if (!S || TAB !== "settings") return;
   var st = S.settings, h = "<h1>Settings</h1>";
-  h += group("Appearance", item("Theme", null, st.theme === "auto" ? "Light from sunrise (" + clock(S.sun.rise) + ") to sunset (" + clock(S.sun.set) + ")" : "",
-       '<span class="seg">' + seg("theme", "auto", "Auto") + seg("theme", "light", "Light") + seg("theme", "dark", "Dark") + "</span>"));
+  h += "<h3>Theme</h3><div class='group'>" + themePicker(S) + "</div>";
+  if (themeName(S) === "classic")
+    h += group("Classic appearance", item("Theme", null, st.theme === "auto" ? "Light from sunrise (" + clock(S.sun.rise) + ") to sunset (" + clock(S.sun.set) + ")" : "",
+         '<span class="seg">' + seg("theme", "auto", "Auto") + seg("theme", "light", "Light") + seg("theme", "dark", "Dark") + "</span>"));
   h += group("Sound", item("Critical-alert chime", null, "Only " + S.chime_hours[0] + ":00–" + S.chime_hours[1] + ":00. " + (ARMED ? "Sound is enabled on this page." : "Tap anywhere once to enable sound."),
        '<span class="seg">' + seg("mute", false, "On") + seg("mute", true, "Off") + "</span>") +
        item("Test chime", null, null, '<a class="btn" href="javascript:void(0)" onclick="arm();chime(true)">Play</a>'));
@@ -399,7 +406,9 @@ function renderSettings() {
 }
 function seg(k, v, label) { return '<a class="' + (S.settings[k] === v ? "on" : "") + '" href="javascript:void(0)" onclick="setSetting(\'' + k + '\',' + JSON.stringify(v).replace(/"/g, "&quot;") + ')">' + label + '</a>'; }
 function setSetting(k, v) {
-  var b = {}; b[k] = v; S.settings[k] = v; renderSettings();
+  var b = {}; b[k] = v; S.settings[k] = v;
+  if (k === "style") { S.style = v; applyTheme(S); }   // switch now; the server confirms on the next load
+  renderSettings();
   req("POST", "/api/settings", b, function (d, err) { if (!d) { $("err").innerHTML = esc(err); } load(); });
 }
 
@@ -415,7 +424,7 @@ function watch() {
   };
   x.send();
 }
-tick(); setInterval(tick, 1000);
+fitStage(); tick(); setInterval(tick, 1000);
 load(); if (location.search.indexOf("preview") < 0) setTimeout(watch, 2000);   // ?preview: no long-poll (headless screenshots)
 (function () {   // deep links for previews: #alerts, #actions, #settings, #host:nas
   var h = location.hash.replace("#", "") || (location.search.match(/[?&]open=([\w:-]+)/) || [])[1] || "";

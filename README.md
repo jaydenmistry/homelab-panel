@@ -53,6 +53,10 @@ breaks, and offers a handful of carefully fenced buttons for the things I'd othe
 - **Metrics without the Docker socket.** Per-container CPU, memory and health, backup freshness,
   pending updates, Tailscale path quality, a WAN probe and hardware facts come from one textfile
   collector script, with no cAdvisor and no privileged socket mounts.
+- **Eight themes, native and web.** Beyond the classic cards: an instrument cluster, a split-flap
+  departure board, northern lights that change colour with the lab's health, a server rack with
+  load-driven LEDs, a live window onto the real sky and weather, pixel art, and a dim bedside clock.
+  Pick one in Settings; the browser version follows the same choice.
 - **One codebase, many sites.** Everything specific to a lab lives in three small JSON files, so the
   same code runs on all four hosts.
 
@@ -65,6 +69,28 @@ breaks, and offers a handful of carefully fenced buttons for the things I'd othe
 | <img src="docs/images/host-page.png" width="420"> | <img src="docs/images/actions.png" width="420"> |
 | **Alerts**: what's wrong now, and when things started and ended | **Critical takeover**: full screen, full brightness, soft chime |
 | <img src="docs/images/alerts.png" width="420"> | <img src="docs/images/critical-takeover.png" width="420"> |
+
+## Themes
+
+Settings → Theme switches the whole panel, including the tab bar and every sheet, which take on the
+theme's palette. The choice is saved on the server, so the web page switches with it. Everything
+moves with Core Animation and pre-drawn art, and stops while a sheet covers the overview, so the
+A5 stays cool.
+
+| | |
+|:---:|:---:|
+| **Classic**: the original cards, light, dark or by the sun | **Instrument Cluster**: a gauge pod per host (CPU is the tachometer, with a redline and a self-test sweep), warning lights for services, a trip computer cycling the alerts |
+| <img src="docs/images/themes/classic.jpg" width="420"> | <img src="docs/images/themes/cluster.jpg" width="420"> |
+| **Departure Board**: split-flap cells that really flip, hosts "ON TIME" or "DELAYED", alerts scrolling past on an LED notice ticker | **Aurora**: northern lights that drift and breathe, green when all is well, amber with warnings, red when something is down |
+| <img src="docs/images/themes/departures.jpg" width="420"> | <img src="docs/images/themes/aurora.jpg" width="420"> |
+| **Server Rack**: a VFD clock, an LCD per server, drive LEDs that blink with real CPU load, a fault light on the failing disk, the chips as patch-panel ports | **Live Window**: the sky right now, from the real sunrise, sunset and weather: sun or moon (in its phase), clouds, rain, snow, fog, lightning |
+| <img src="docs/images/themes/rack.jpg" width="420"> | <img src="docs/images/themes/window.jpg" width="420"> |
+| **Pixel Art**: a 256×192 scene at 4× (pixel-exact on the non-Retina mini); each host is a little server that smiles, sweats, panics or sleeps | **Bedside**: a dim red clock that only speaks up when something is wrong; the tab bar fades away |
+| <img src="docs/images/themes/pixel.png" width="420"> | <img src="docs/images/themes/bedside.jpg" width="420"> |
+
+Try them without changing anything: `homelab://theme/<name>?preview` on the iPad (`homelab://theme/live`
+ends it), or `?style=<name>` on the web page. Live Window takes `homelab://debug?wx=<WMO code>&hour=<0-24>`
+(`?wx=` and `&hour=` on the web) to show other weather and times of day.
 
 ## Architecture
 
@@ -132,7 +158,13 @@ A few problems that turned out more interesting than expected:
   Prometheus in two minutes, `/api/runner/health` if the runner stops reporting, `/api/ipad` if the
   iPad hasn't checked in for 15 minutes. Uptime Kuma watches all three, from inside the site and from the cloud.
 - **Old Safari, still supported.** The web panel is hand-written ES5 with XHR long-polling and no grid
-  or fetch, so it runs in iOS 8 Safari as a home-screen web app and in any modern browser.
+  or fetch, so it runs in iOS 8 Safari as a home-screen web app and in any modern browser. Its themes
+  (`server/themes.js`) are drawn at the iPad's 1024×710 and scaled to fit any window.
+- **Themes on a 2012 GPU.** Each theme draws its art once (gauge faces, brushed faceplates, aurora
+  curtains rendered at half size so scaling softens them, split-flap glyphs shared by every cell) and
+  lets Core Animation do the motion on the render server, so the CPU is idle between data updates.
+  The pixel theme renders a 256×192 bitmap at 4 fps and lets nearest-neighbour scaling do the rest.
+  A 5×7 dot-matrix font, drawn from bitmaps, serves the LCDs, the VFD, the LED ticker and the pixel text.
 
 ## Try it
 
@@ -176,11 +208,11 @@ To point an installed iPad app at any server: `homelab://server?url=http://<host
 ## Repository layout
 
 ```
-server/      panel.py (API), demo.py, index.html (ES5 web panel), compose.yml, panel.example.json
+server/      panel.py (API), demo.py, index.html (ES5 web panel), themes.js (its themes), compose.yml, panel.example.json
 runner/      panel-runner.py (host-side executor), panel-remote.sh (forced-command target), runner.example.json
 metrics/     textfile-metrics.py, exporters compose.yml, backups.example.json
 monitoring/  Prometheus config + alert rules, Grafana provisioning, compose.yml
-ios/         Homelab.app (Objective-C/UIKit), kiosk LaunchDaemon, Theos build image, build.sh, icon + chime generators
+ios/         Homelab.app (Objective-C/UIKit; themes in HLSkin*.m), kiosk LaunchDaemon, Theos build image, build.sh, icon + chime generators
 fonts/       make_fonts.py and Inter cut into five static weights (SIL OFL)
 ```
 

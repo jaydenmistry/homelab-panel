@@ -43,6 +43,29 @@ static void HLCrash(NSException *e) {
 
 @implementation HLAppDelegate {
     NSTimer *_beat;
+    UIWebView *_snapView;
+}
+// Render a web page behind the panel, wait for it to settle, save a picture and its script errors.
+- (void)websnap:(NSString *)u {
+    [_snapView removeFromSuperview];
+    UIWebView *wv = [[UIWebView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+    wv.userInteractionEnabled = NO;
+    [self.window insertSubview:wv atIndex:0];          // behind the panel: rendered, but never seen
+    _snapView = wv;
+    [wv loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:u]]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self->_snapView != wv) return;
+        UIGraphicsBeginImageContextWithOptions(wv.bounds.size, YES, 1);
+        [wv.layer renderInContext:UIGraphicsGetCurrentContext()];
+        UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        [UIImagePNGRepresentation(img) writeToFile:@"/var/mobile/Library/Caches/homelab-websnap.png" atomically:YES];
+        NSString *errs = [wv stringByEvaluatingJavaScriptFromString:
+            @"(window.JS_ERRORS ? JS_ERRORS.join('\\n') : 'no JS_ERRORS (themes.js not loaded?)') + '\\nskin=' + (window.SKIN_NAME || '?')"];
+        [errs writeToFile:@"/var/mobile/Library/Caches/homelab-websnap.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [wv removeFromSuperview];
+        self->_snapView = nil;
+    });
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
     NSSetUncaughtExceptionHandler(&HLCrash);
@@ -74,6 +97,8 @@ static void HLCrash(NSException *e) {
 // homelab://theme/<style>?preview  show a theme on this iPad only, without saving; homelab://theme/live ends it
 // homelab://debug?key=value&...    test overrides for themes (e.g. wx=61 for rain in Live Window, hour=21);
 //                                  homelab://debug clears them
+// homelab://websnap?url=<page>     load a page in iOS's own web view (the same engine as Safari here) and save
+//                                  Caches/homelab-websnap.png plus homelab-websnap.txt with its script errors
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url sourceApplication:(NSString *)src annotation:(id)a {
     if ([url.host isEqualToString:@"server"]) {
         NSString *target = nil;
@@ -96,6 +121,11 @@ static void HLCrash(NSException *e) {
         }
         [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"debug"];
         [[NSNotificationCenter defaultCenter] postNotificationName:HLStateChanged object:nil];
+    } else if ([url.host isEqualToString:@"websnap"]) {
+        NSString *target = nil;
+        for (NSString *kv in [url.query componentsSeparatedByString:@"&"])
+            if ([kv hasPrefix:@"url="]) target = [[kv substringFromIndex:4] stringByRemovingPercentEncoding];
+        if (target) [self websnap:target];
     } else if ([url.host isEqualToString:@"snapshot"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             // renderInContext draws the layer tree as composited (drawViewHierarchy mis-renders

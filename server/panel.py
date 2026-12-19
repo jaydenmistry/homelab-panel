@@ -5,7 +5,7 @@ Standard library only. Every REFRESH seconds it asks Prometheus for everything
 the panel shows, builds one JSON state, and wakes long-poll clients when it
 changes. Hosts and labels come from panel.json (see panel.example.json).
 
-  GET  /                 interim ES5 page for iOS 8 Safari (index.html)
+  GET  /                 interim ES5 page for iOS 8 Safari (index.html, with its themes in themes.js)
   GET  /api/state        overview: clock/theme/weather, summary, host cards, chips, alerts
   GET  /api/host/<id>    detail for one host (disks, SMART, containers, monitors, backups)
   GET  /api/events?v=X   long-poll: returns {"v": new} as soon as the state differs from X (max 25 s)
@@ -682,6 +682,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, d) if d else self.send(404, {"error": "unknown host"})
             if u.path in ("/", "/index.html"):
                 return self.send(200, (APP / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/themes.js":   # the web page's overview themes
+                return self.send(200, (APP / "themes.js").read_bytes(), "application/javascript; charset=utf-8")
             return self.send(404, {"error": "not found"})
         except BrokenPipeError:
             pass

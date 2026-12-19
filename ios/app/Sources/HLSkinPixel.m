@@ -154,7 +154,10 @@ static int textW(NSString *t, int scale) { return (int)[HLDotFont widthOf:t pitc
         NSDictionary *w = s[@"weather"];
         if ([w isKindOfClass:[NSDictionary class]]) {
             [self weatherIcon:c x:6 y:33];
-            text(c, [NSString stringWithFormat:@"%.0f°F %@", HLNum(w[@"temp_f"]), [HLStr(w[@"text"]) uppercaseString]], 18, 35, 1, ink, sh);
+            // one word, so it never runs under the speech bubble ("PARTLY CLOUDY" -> "CLOUDY")
+            NSString *wt = [[[HLStr(w[@"text"]) uppercaseString] componentsSeparatedByString:@" "] lastObject];
+            if ([wt isEqualToString:@"THUNDERSTORM"]) wt = @"STORM";
+            text(c, [NSString stringWithFormat:@"%.0f°F %@", HLNum(w[@"temp_f"]), wt], 18, 35, 1, ink, sh);
         }
         // chips: a sign with a lamp per service
         NSArray *chips = HLChips(s);
