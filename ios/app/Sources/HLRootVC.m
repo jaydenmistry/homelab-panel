@@ -3,6 +3,7 @@
 #import "HLStore.h"
 #import "HLTheme.h"
 #import "HLViews.h"
+#import "HLSkin.h"
 #import <QuartzCore/QuartzCore.h>
 
 typedef NS_ENUM(NSInteger, HLSheet) { HLSheetNone, HLSheetHost, HLSheetAlerts, HLSheetActions, HLSheetSettings };
@@ -10,13 +11,12 @@ typedef NS_ENUM(NSInteger, HLSheet) { HLSheetNone, HLSheetHost, HLSheetAlerts, H
 static const CGFloat kBarH = 64;
 
 @implementation HLRootVC {
-    CAGradientLayer *_gradient;
     UIScrollView *_overview;
-    UILabel *_clock, *_date, *_weather, *_sumTitle, *_sumLine, *_sumMore, *_pullLabel, *_offline;
+    HLSkin *_skin;                // draws the overview in the chosen style
+    UILabel *_pullLabel, *_offline;
     UIActivityIndicatorView *_spinner;
-    NSMutableArray<HLCardView *> *_cards;
-    UIView *_chips;
     BOOL _refreshing;
+    NSTimeInterval _barShownAt;   // bedside: the bar fades out after a while untouched
 
     UIVisualEffectView *_bar;
     NSMutableArray<UIButton *> *_tabs;
@@ -36,8 +36,9 @@ static const CGFloat kBarH = 64;
     NSDictionary *_actions;
     NSMutableDictionary *_pending;   // action key -> result dict
     NSTimer *_sheetTimer;
-    NSString *_lastMinute;
-    BOOL _firstRender;
+    BOOL _firstRender, _shownDark;
+    NSString *_previewStyle;
+    BOOL _thumbsQueued;      // homelab://theme/<style>?preview: show a style without saving it
 }
 
 - (BOOL)prefersStatusBarHidden { return YES; }
@@ -45,7 +46,6 @@ static const CGFloat kBarH = 64;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    _cards = [NSMutableArray array];
     _tabs = [NSMutableArray array];
     _acked = [NSMutableSet set];
     _lastCrit = [NSMutableSet set];
@@ -60,10 +60,13 @@ static const CGFloat kBarH = 64;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(connectionChanged)
                                                  name:HLConnectionChanged object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(openPath:) name:@"HLOpen" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(themeLink:) name:@"HLThemeLink" object:nil];
     [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick) userInfo:nil repeats:YES];
     [NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(idleCheck) userInfo:nil repeats:YES];
     [NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(remindCheck) userInfo:nil repeats:YES];
-    [self tick];
+    for (NSString *n in @[UIApplicationDidBecomeActiveNotification, UIApplicationWillResignActiveNotification])
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateRunning) name:n object:nil];
+    [self installSkin:@"classic"];
     [self restyle];
 }
 
@@ -76,11 +79,6 @@ static const CGFloat kBarH = 64;
 }
 
 - (void)buildOverview {
-    _gradient = [CAGradientLayer layer];
-    _gradient.startPoint = CGPointMake(0, 0);
-    _gradient.endPoint = CGPointMake(1, 1);
-    [self.view.layer addSublayer:_gradient];
-
     _overview = [UIScrollView new];
     _overview.alwaysBounceVertical = YES;
     _overview.showsVerticalScrollIndicator = NO;
@@ -92,28 +90,41 @@ static const CGFloat kBarH = 64;
     _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
     [_overview addSubview:_spinner];
 
-    _clock = [self label:_overview];
-    _date = [self label:_overview];
-    _weather = [self label:_overview];
-    _sumTitle = [self label:_overview];
-    _sumLine = [self label:_overview];
-    _sumMore = [self label:_overview];
-    for (UILabel *l in @[_sumTitle, _sumLine, _sumMore]) l.textAlignment = NSTextAlignmentRight;
-    _sumMore.numberOfLines = 2;
-
-    __weak HLRootVC *weak = self;
-    for (int i = 0; i < 4; i++) {
-        HLCardView *c = [HLCardView new];
-        c.onTap = ^(NSString *hid) { [weak openHost:hid]; };
-        [_overview addSubview:c];
-        [_cards addObject:c];
-    }
-    _chips = [UIView new];
-    [_overview addSubview:_chips];
-
     _offline = [self label:self.view];
     _offline.textAlignment = NSTextAlignmentCenter;
     _offline.hidden = YES;
+}
+
+// Swap the overview to another style: the new skin fades in over the old one.
+- (void)installSkin:(NSString *)style {
+    if (_skin && [_skin.style isEqualToString:style]) return;
+    CGRect b = self.view.bounds;
+    if (b.size.width < b.size.height) b = CGRectMake(0, 0, b.size.height, b.size.width);   // landscape only
+    HLSkin *old = _skin;
+    HLSkin *skin = [HLSkin skinForStyle:style frame:CGRectMake(0, 0, b.size.width, b.size.height - kBarH) screen:b];
+    __weak HLRootVC *weak = self;
+    skin.onHost = ^(NSString *hid) { [weak openHost:hid]; };
+    [self.view insertSubview:skin.backdrop atIndex:0];
+    [_overview addSubview:skin];
+    _skin = skin;
+    NSDictionary *s = [HLStore shared].state;
+    if (s) [skin update:s animated:NO];
+    [skin tick:[NSDate date]];
+    if (old) {
+        old.running = NO;
+        skin.alpha = 0; skin.backdrop.alpha = 0;
+        [UIView animateWithDuration:0.6 animations:^{
+            skin.alpha = 1; skin.backdrop.alpha = 1; old.alpha = 0; old.backdrop.alpha = 0;
+        } completion:^(BOOL f) { [old.backdrop removeFromSuperview]; [old removeFromSuperview]; }];
+    }
+    [self updateRunning];
+    [self.view setNeedsLayout];
+}
+
+// Animations only while someone can see them: app active and the overview not covered by a sheet.
+- (void)updateRunning {
+    BOOL active = [UIApplication sharedApplication].applicationState == UIApplicationStateActive;
+    _skin.running = active && (_sheetKind == HLSheetNone || _sheet.hidden);
 }
 
 - (void)buildBar {
@@ -179,26 +190,13 @@ static const CGFloat kBarH = 64;
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGRect b = self.view.bounds;
-    CGFloat W = b.size.width, H = b.size.height, p = 32;
-    _gradient.frame = b;
+    CGFloat W = b.size.width, H = b.size.height;
+    _skin.backdrop.frame = b;
+    _skin.frame = CGRectMake(0, 0, W, H - kBarH);
     _overview.frame = CGRectMake(0, 0, W, H - kBarH);
     _overview.contentSize = CGSizeMake(W, H - kBarH + 1);
     _pullLabel.frame = CGRectMake(0, -44, W, 24);
     _spinner.center = CGPointMake(W / 2, -30);
-
-    _clock.frame = CGRectMake(p, 14, 520, 92);
-    _date.frame = CGRectMake(p + 2, 104, 420, 22);
-    _weather.frame = CGRectMake(p + 2, 128, 420, 22);
-    _sumTitle.frame = CGRectMake(W - p - 560, 30, 560, 30);
-    _sumLine.frame = CGRectMake(W - p - 560, 66, 560, 20);
-    _sumMore.frame = CGRectMake(W - p - 560, 88, 560, 40);
-
-    CGFloat gap = 18, cw = (W - 2 * p - gap) / 2, ch = 218, top = 162;
-    for (NSUInteger i = 0; i < _cards.count; i++) {
-        _cards[i].frame = CGRectMake(p + (i % 2) * (cw + gap), top + (i / 2) * (ch + gap), cw, ch);
-    }
-    _chips.frame = CGRectMake(p, top + 2 * (ch + gap), W - 2 * p, 40);
-    [self layoutChips];
 
     _bar.frame = CGRectMake(0, H - kBarH, W, kBarH);
     CGFloat tw = 160, tx = (W - tw * _tabs.count) / 2;
@@ -228,14 +226,7 @@ static const CGFloat kBarH = 64;
 - (void)restyle {
     BOOL dark = [HLTheme dark];
     self.view.backgroundColor = [HLTheme bg];
-    _gradient.colors = @[(id)[HLTheme bgTop].CGColor, (id)[HLTheme bg].CGColor, (id)[HLTheme bgBottom].CGColor];
-    _gradient.locations = @[@0, @0.5, @1];
-    _lastMinute = nil; [self tick];   // re-color the clock
-    _date.font = [HLTheme font:18 weight:500]; _date.textColor = [HLTheme sub];
-    _weather.font = [HLTheme font:18 weight:500]; _weather.textColor = [HLTheme text];
-    _sumTitle.font = [HLTheme font:26 weight:600]; _sumTitle.textColor = [HLTheme text];
-    _sumLine.font = [HLTheme font:15 weight:400]; _sumLine.textColor = [HLTheme sub];
-    _sumMore.font = [HLTheme font:15 weight:400]; _sumMore.textColor = [HLTheme sub];
+    [_skin restyle];
     _pullLabel.font = [HLTheme font:14 weight:500]; _pullLabel.textColor = [HLTheme sub];
     _spinner.activityIndicatorViewStyle = dark ? UIActivityIndicatorViewStyleWhite : UIActivityIndicatorViewStyleGray;
     _offline.font = [HLTheme font:13 weight:500]; _offline.textColor = [HLTheme warnText];
@@ -252,50 +243,14 @@ static const CGFloat kBarH = 64;
     _sheetScroll.indicatorStyle = dark ? UIScrollViewIndicatorStyleWhite : UIScrollViewIndicatorStyleBlack;
     _toTitle.font = [HLTheme font:46 weight:700];
     _toSince.font = [HLTheme font:19 weight:500];
-    for (HLCardView *c in _cards) [c restyle];
     [self setNeedsStatusBarAppearanceUpdate];
 }
 
 #pragma mark - clock
 
 - (void)tick {
-    NSDate *now = [NSDate date];
-    static NSDateFormatter *h, *m, *sec, *ap, *day;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        h = [NSDateFormatter new]; h.dateFormat = @"h";
-        m = [NSDateFormatter new]; m.dateFormat = @"mm";
-        sec = [NSDateFormatter new]; sec.dateFormat = @"ss";
-        ap = [NSDateFormatter new]; ap.dateFormat = @"a";
-        day = [NSDateFormatter new]; day.dateFormat = @"EEEE, MMMM d";
-    });
-    // Home-app style: semibold, proportional digits (so "1"s sit tight), slightly tightened,
-    // colons raised to sit centered between the digits, then dimmer seconds and a small AM/PM.
-    CGFloat big = 80, small = 36;
-    UIFont *bigF = [HLTheme font:big weight:600], *smallF = [HLTheme font:small weight:600];
-    UIFont *apF = [HLTheme font:26 weight:600];
-    UIColor *main = [HLTheme text], *dim = [HLTheme sub];
-    NSMutableAttributedString *t = [NSMutableAttributedString new];
-    // kern applies after EVERY character of a run, so `gap` (space after the run) goes on its last char only
-    void (^add)(NSString *, UIFont *, UIColor *, CGFloat, CGFloat, CGFloat) =
-        ^(NSString *str, UIFont *f, UIColor *c, CGFloat kern, CGFloat gap, CGFloat lift) {
-        for (NSUInteger i = 0; i < str.length; i++) {
-            BOOL last = i + 1 == str.length;
-            [t appendAttributedString:[[NSAttributedString alloc] initWithString:[str substringWithRange:NSMakeRange(i, 1)]
-                attributes:@{NSFontAttributeName: f, NSForegroundColorAttributeName: c,
-                             NSKernAttributeName: @(last ? gap : kern), NSBaselineOffsetAttributeName: @(lift)}]];
-        }
-    };
-    add([h stringFromDate:now], bigF, main, -1.5, -1, 0);
-    add(@":", bigF, main, 0, -1, big * 0.07);
-    add([m stringFromDate:now], bigF, main, -1.5, 3, 0);
-    add(@":", smallF, dim, 0, 0, small * 0.07);
-    add([sec stringFromDate:now], smallF, dim, -0.5, 7, 0);
-    add([ap stringFromDate:now], apF, dim, 0, 0, 0);
-    _clock.attributedText = t;
-
-    NSString *d = [day stringFromDate:now];
-    if (![d isEqualToString:_lastMinute]) { _lastMinute = d; _date.text = d; }
+    [_skin tick:[NSDate date]];
+    [self barCheck];
 }
 
 #pragma mark - state
@@ -309,33 +264,22 @@ static const CGFloat kBarH = 64;
 - (void)stateChanged {
     NSDictionary *s = [HLStore shared].state;
     if (!s) return;
+    NSString *style = HLStr(s[@"style"]);
+    if (![[HLSkin styles] containsObject:style]) style = @"classic";
+    if (_previewStyle) style = _previewStyle;
     BOOL dark = [HLStr(s[@"theme"]) isEqualToString:@"dark"];
-    BOOL themeChanged = dark != [HLTheme dark];
+    BOOL daylight = s[@"daylight"] ? [s[@"daylight"] boolValue] : !dark;
+    BOOL themeChanged = dark != _shownDark || daylight != [HLTheme daylight] || ![style isEqualToString:[HLTheme style]];
+    _shownDark = dark;
     [HLTheme setDark:dark];
+    [HLTheme setStyle:style daylight:daylight];
+    if (![style isEqualToString:_skin.style]) [self installSkin:style];
     if (themeChanged || _firstRender) {
         [UIView transitionWithView:self.view duration:themeChanged && !_firstRender ? 0.6 : 0
                            options:UIViewAnimationOptionTransitionCrossDissolve
                         animations:^{ [self restyle]; } completion:nil];
     }
-    // header
-    NSDictionary *w = s[@"weather"];
-    if ([w isKindOfClass:[NSDictionary class]]) {
-        _weather.text = [NSString stringWithFormat:@"%@  %.0f°F · %@ · %@", [self weatherGlyph:w], HLNum(w[@"temp_f"]),
-                         HLStr(w[@"text"]), HLStr(w[@"place"])];
-    }
-    NSDictionary *sum = s[@"summary"];
-    _sumTitle.text = HLStr(sum[@"title"]);
-    _sumLine.text = HLStr(sum[@"line"]);
-    NSMutableArray *more = [NSMutableArray arrayWithArray:sum[@"more"] ?: @[]];
-    if (HLNum(sum[@"extra"]) > 0) [more addObject:[NSString stringWithFormat:@"+%.0f more", HLNum(sum[@"extra"])]];
-    _sumMore.text = [more componentsJoinedByString:@" · "];
-    // cards
-    NSArray *hosts = s[@"hosts"];
-    for (NSUInteger i = 0; i < _cards.count && i < hosts.count; i++) {
-        _cards[i].hostId = HLStr(hosts[i][@"id"]);
-        [_cards[i] update:hosts[i] animated:!_firstRender];
-    }
-    [self buildChips:s[@"chips"]];
+    [_skin update:s animated:!_firstRender];
     // badge
     NSArray *alerts = s[@"alerts"];
     _badge.hidden = alerts.count == 0;
@@ -349,65 +293,34 @@ static const CGFloat kBarH = 64;
     _firstRender = NO;
 }
 
-- (NSString *)weatherGlyph:(NSDictionary *)w {
-    int c = (int)HLNum(w[@"code"]);
-    BOOL day = HLNum(w[@"is_day"]) == 1;
-    if (c == 0) return day ? @"☀️" : @"🌙";
-    if (c <= 2) return day ? @"⛅️" : @"☁️";
-    if (c == 3) return @"☁️";
-    if (c == 45 || c == 48) return @"🌫";
-    if ((c >= 71 && c <= 77) || c == 85 || c == 86) return @"🌨";
-    if (c >= 95) return @"⛈";
-    if (c >= 51) return @"🌧";
-    return @"";
-}
-
-- (void)buildChips:(NSArray *)chips {
-    for (UIView *v in [_chips.subviews copy]) [v removeFromSuperview];
-    for (NSDictionary *c in chips) {
-        UIView *chip = [UIView new];
-        chip.backgroundColor = [HLTheme card];
-        chip.layer.cornerRadius = 15;
-        HLDot *d = [HLDot dotWithColor:[HLTheme colorFor:[HLTheme stateFrom:HLStr(c[@"state"])]] size:8];
-        UILabel *l = [UILabel new];
-        l.text = HLStr(c[@"label"]);
-        l.font = [HLTheme font:14 weight:500];
-        l.textColor = [HLTheme text];
-        CGSize s = [l sizeThatFits:CGSizeMake(400, 20)];
-        CGFloat bx = 0;
-        if ([c[@"battery"] isKindOfClass:[NSDictionary class]]) {
-            HLBatteryView *b = [HLBatteryView battery];
-            [b setInfo:c[@"battery"]];
-            bx = [HLBatteryView widthPlugged:b.plugged] + 6;
-            b.frame = CGRectMake(28, 12, bx - 6, 12);
-            [chip addSubview:b];
-        }
-        chip.frame = CGRectMake(0, 0, s.width + 40 + bx, 36);
-        d.center = CGPointMake(17, 18);
-        l.frame = CGRectMake(27 + bx, 0, s.width + 2, 36);
-        [chip addSubview:d];
-        [chip addSubview:l];
-        [_chips addSubview:chip];
-    }
-    [self layoutChips];
-}
-- (void)layoutChips {
-    CGFloat x = 0;
-    for (UIView *c in _chips.subviews) {
-        c.frame = CGRectMake(x, 0, c.frame.size.width, c.frame.size.height);
-        x += c.frame.size.width + 10;
-    }
-}
-
 #pragma mark - brightness
 
+// Classic: the Light/Dark brightness follows its theme. Other styles: day brightness while the sun is up,
+// night brightness after dark; Bedside always uses the night one.
 - (void)applyBrightness {
     if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     double day = [d objectForKey:@"brightDay"] ? [d doubleForKey:@"brightDay"] : 0.70;
     double night = [d objectForKey:@"brightNight"] ? [d doubleForKey:@"brightNight"] : 0.25;
-    double want = !_takeover.hidden ? 1.0 : ([HLTheme dark] ? night : day);
+    NSString *style = [HLTheme style];
+    BOOL useNight = [style isEqualToString:@"classic"] ? [HLTheme dark]
+                  : [style isEqualToString:@"bedside"] ? YES : ![HLTheme daylight];
+    double want = !_takeover.hidden ? 1.0 : (useNight ? night : day);
     if (fabs([UIScreen mainScreen].brightness - want) > 0.01) [UIScreen mainScreen].brightness = want;
+}
+- (BOOL)usingNightBrightness {
+    NSString *style = [HLTheme style];
+    return [style isEqualToString:@"classic"] ? [HLTheme dark] : [style isEqualToString:@"bedside"] ? YES : ![HLTheme daylight];
+}
+
+#pragma mark - bedside: the tab bar fades away when nobody is touching the panel
+
+- (void)barCheck {
+    HLWindow *w = (HLWindow *)self.view.window;
+    NSTimeInterval idle = [w isKindOfClass:[HLWindow class]] ? [NSDate timeIntervalSinceReferenceDate] - w.lastTouch : 0;
+    BOOL hide = _skin.autoHideBar && _sheetKind == HLSheetNone && idle > 12;
+    CGFloat want = hide ? 0 : 1;
+    if (fabs(_bar.alpha - want) > 0.01) [UIView animateWithDuration:hide ? 1.2 : 0.25 animations:^{ self->_bar.alpha = want; }];
 }
 
 #pragma mark - critical takeover + chime
@@ -532,8 +445,9 @@ static const CGFloat kBarH = 64;
         _sheet.hidden = NO;
         _sheet.frame = CGRectOffset(f, 0, f.size.height);
         [UIView animateWithDuration:0.45 delay:0 usingSpringWithDamping:0.86 initialSpringVelocity:0
-                            options:0 animations:^{ self->_sheet.frame = f; } completion:nil];
+                            options:0 animations:^{ self->_sheet.frame = f; } completion:^(BOOL d) { [self updateRunning]; }];
     }
+    [self barCheck];
 }
 
 - (void)closeSheet {
@@ -541,6 +455,7 @@ static const CGFloat kBarH = 64;
     _sheetKind = HLSheetNone;
     [_sheetTimer invalidate]; _sheetTimer = nil;
     [self restyle];
+    [self updateRunning];
     CGRect f = _sheet.frame;
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
         self->_sheet.frame = CGRectOffset(f, 0, f.size.height);
@@ -572,6 +487,16 @@ static const CGFloat kBarH = 64;
     else if ([what isEqualToString:@"settings"]) [self openSheet:HLSheetSettings];
     else if ([what isEqualToString:@"host"] && p.count > 2) [self openHost:p[2]];
     else [self closeSheet];
+}
+
+- (void)themeLink:(NSNotification *)n {
+    NSURL *u = n.object;
+    NSString *st = [u.path stringByReplacingOccurrencesOfString:@"/" withString:@""];
+    if ([st isEqualToString:@"live"]) _previewStyle = nil;
+    else if (![[HLSkin styles] containsObject:st]) return;
+    else if ([u.query hasPrefix:@"preview"]) _previewStyle = st;
+    else { [self chooseStyle:st]; return; }
+    [self stateChanged];
 }
 
 #pragma mark - host page
@@ -859,12 +784,17 @@ static const CGFloat kBarH = 64;
     HLList *L = [self newList];
     [L title:@"Settings"];
 
-    [L section:@"Appearance"];
+    [L section:@"Theme"];
+    [L custom:[self themePicker:L.width current:[HLTheme style]]];
+    if ([[HLTheme style] isEqualToString:@"classic"]) {
+    [L section:@"Classic appearance"];
     UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"Auto", @"Light", @"Dark"]];
     NSString *theme = HLStr(st[@"theme"]);
     seg.selectedSegmentIndex = [theme isEqualToString:@"light"] ? 1 : [theme isEqualToString:@"dark"] ? 2 : 0;
     seg.tintColor = [HLTheme accent];
     [seg setTitleTextAttributes:@{NSFontAttributeName: [HLTheme font:15 weight:500]} forState:UIControlStateNormal];
+    [seg setTitleTextAttributes:@{NSFontAttributeName: [HLTheme font:15 weight:600], NSForegroundColorAttributeName: [UIColor whiteColor]}
+                       forState:UIControlStateSelected];
     seg.frame = CGRectMake(0, 0, 240, 32);
     [seg addTarget:self action:@selector(themeChanged:) forControlEvents:UIControlEventValueChanged];
     NSDictionary *sun = s[@"sun"];
@@ -872,13 +802,15 @@ static const CGFloat kBarH = 64;
         ? [NSString stringWithFormat:@"Light from sunrise (%@) to sunset (%@) in %@", HLClock(HLStr(sun[@"rise"])),
            HLClock(HLStr(sun[@"set"])), HLStr(s[@"weather"][@"place"]).length ? HLStr(s[@"weather"][@"place"]) : @"your location"] : nil
        dot:nil accessory:seg];
+    }
 
     [L section:@"Brightness"];
     NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
     UISlider *day = [self slider:[d objectForKey:@"brightDay"] ? [d doubleForKey:@"brightDay"] : 0.70 tag:1];
     UISlider *night = [self slider:[d objectForKey:@"brightNight"] ? [d doubleForKey:@"brightNight"] : 0.25 tag:2];
-    [L row:@"Light theme" right:nil detail:nil dot:nil accessory:day];
-    [L row:@"Dark theme" right:nil detail:@"Critical alerts always go to full brightness." dot:nil accessory:night];
+    [L row:@"Day" right:nil detail:@"Classic Light; other themes while the sun is up." dot:nil accessory:day];
+    [L row:@"Night" right:nil detail:@"Classic Dark, Bedside, and other themes after sunset. Critical alerts always go to full brightness."
+       dot:nil accessory:night];
 
     [L section:@"Sound"];
     UISwitch *sw = [UISwitch new];
@@ -903,6 +835,133 @@ static const CGFloat kBarH = 64;
     _sheetScroll.contentOffset = off;
 }
 
+#pragma mark - theme picker
+
+// A grid of live thumbnails, one per style: each is the real skin rendered once with the current data.
+- (UIView *)themePicker:(CGFloat)w current:(NSString *)current {
+    NSArray *styles = [HLSkin styles];
+    CGFloat pad = 18, cols = 4, tw = floor((w - pad * (cols + 1)) / cols), th = round(tw * (768 - kBarH) / 1024), rowH = th + 58;
+    NSUInteger rows = (styles.count + 3) / 4;
+    UIView *grid = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, pad + rows * (rowH + pad) - 6)];
+    for (NSUInteger i = 0; i < styles.count; i++) {
+        NSString *st = styles[i];
+        BOOL on = [st isEqualToString:current];
+        UIButton *tile = [UIButton buttonWithType:UIButtonTypeCustom];
+        tile.frame = CGRectMake(pad + (i % 4) * (tw + pad), pad + (i / 4) * (rowH + pad), tw, rowH);
+        tile.tag = (NSInteger)i;
+        [tile addTarget:self action:@selector(themeTile:) forControlEvents:UIControlEventTouchUpInside];
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, tw, th)];
+        iv.image = [self thumbFor:st];
+        iv.backgroundColor = [HLTheme track];
+        iv.contentMode = UIViewContentModeScaleAspectFill;
+        iv.clipsToBounds = YES;
+        iv.layer.cornerRadius = 10;
+        iv.layer.borderWidth = on ? 3 : 1;
+        iv.layer.borderColor = (on ? [HLTheme accent] : [HLTheme separator]).CGColor;
+        iv.userInteractionEnabled = NO;
+        iv.tag = 1007;   // not 0-7: those are the tiles
+        [tile addSubview:iv];
+        UILabel *t = [[UILabel alloc] initWithFrame:CGRectMake(2, th + 8, tw - 4, 22)];
+        t.text = [HLSkin titleForStyle:st];
+        t.font = [HLTheme font:16 weight:on ? 700 : 600];
+        t.textColor = on ? [HLTheme accent] : [HLTheme text];
+        [tile addSubview:t];
+        UILabel *b = [[UILabel alloc] initWithFrame:CGRectMake(2, th + 30, tw - 4, 18)];
+        b.text = [HLSkin blurbForStyle:st];
+        b.font = [HLTheme font:13 weight:400];
+        b.textColor = [HLTheme sub];
+        [tile addSubview:b];
+        if (on) {
+            UILabel *check = [[UILabel alloc] initWithFrame:CGRectMake(tw - 34, 8, 26, 26)];
+            check.text = @"✓"; check.textAlignment = NSTextAlignmentCenter;
+            check.font = [HLTheme font:15 weight:700]; check.textColor = [UIColor whiteColor];
+            check.backgroundColor = [HLTheme accent];
+            check.layer.cornerRadius = 13; check.clipsToBounds = YES;
+            [tile addSubview:check];
+        }
+        [grid addSubview:tile];
+    }
+    if (!_thumbsQueued) [self queueThumbs];
+    return grid;
+}
+
+- (void)themeTile:(UIButton *)b {
+    NSString *st = [HLSkin styles][(NSUInteger)b.tag];
+    [UIView animateWithDuration:0.1 animations:^{ b.transform = CGAffineTransformMakeScale(0.96, 0.96); }
+                     completion:^(BOOL f) { [UIView animateWithDuration:0.15 animations:^{ b.transform = CGAffineTransformIdentity; }]; }];
+    [self chooseStyle:st];
+}
+- (void)chooseStyle:(NSString *)st {
+    _previewStyle = nil;
+    [[HLStore shared] post:@"/api/settings" body:@{@"style": st} done:^(id d, NSString *e) {
+        if (e) { [self showError:e]; return; }
+        [[HLStore shared] refreshNow:nil];
+    }];
+}
+- (void)showError:(NSString *)e {
+    _offline.text = e; _offline.hidden = NO;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self connectionChanged]; });
+}
+
+static NSMutableDictionary *gThumbs;
+- (UIImage *)thumbFor:(NSString *)style {
+    NSString *key = [style isEqualToString:@"classic"] ? [NSString stringWithFormat:@"classic-%d", _shownDark] : style;
+    return gThumbs[key];
+}
+// Render the thumbnails one by one (each skin draws its art once, so spread them out to keep taps responsive).
+- (void)queueThumbs {
+    _thumbsQueued = YES;
+    if (!gThumbs) gThumbs = [NSMutableDictionary dictionary];
+    NSMutableArray *todo = [NSMutableArray array];
+    for (NSString *st in [HLSkin styles]) if (![self thumbFor:st]) [todo addObject:st];
+    if (!todo.count) { _thumbsQueued = NO; return; }
+    // start after the sheet has slid in
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self renderThumbs:todo];
+    });
+}
+- (void)renderThumbs:(NSMutableArray *)todo {
+    if (!todo.count || _sheetKind != HLSheetSettings || ![HLStore shared].state) { _thumbsQueued = NO; return; }
+    NSString *st = todo[0];
+    [todo removeObjectAtIndex:0];
+    UIImage *img = [self renderThumb:st];
+    if (img) gThumbs[[st isEqualToString:@"classic"] ? [NSString stringWithFormat:@"classic-%d", _shownDark] : st] = img;
+    // drop the image into its tile without rebuilding the list
+    NSUInteger i = [[HLSkin styles] indexOfObject:st];
+    for (UIView *v in _sheetScroll.subviews) {
+        UIView *tile = [self findTile:v index:i];
+        if (tile) { ((UIImageView *)[tile viewWithTag:1007]).image = img; break; }
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self renderThumbs:todo];
+    });
+}
+- (UIView *)findTile:(UIView *)v index:(NSUInteger)i {
+    if ([v isKindOfClass:[UIButton class]] && v.tag == (NSInteger)i && [v viewWithTag:1007]) return v;
+    for (UIView *c in v.subviews) { UIView *f = [self findTile:c index:i]; if (f) return f; }
+    return nil;
+}
+- (UIImage *)renderThumb:(NSString *)style {
+    NSString *was = [HLTheme style];
+    BOOL day = [HLTheme daylight];
+    [HLTheme setStyle:style daylight:day];
+    CGRect screen = CGRectMake(0, 0, 1024, 768);
+    HLSkin *sk = [HLSkin skinForStyle:style frame:CGRectMake(0, 0, 1024, 768 - kBarH) screen:screen];
+    [sk update:[HLStore shared].state animated:NO];
+    [sk tick:[NSDate date]];
+    [sk layoutIfNeeded];
+    CGFloat scale = 0.25;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(1024 * scale, (768 - kBarH) * scale), YES, 1);
+    CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextScaleCTM(c, scale, scale);
+    [sk.backdrop.layer renderInContext:c];
+    [sk.layer renderInContext:c];
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    [HLTheme setStyle:was daylight:day];
+    return img;
+}
+
 - (UISlider *)slider:(double)v tag:(NSInteger)tag {
     UISlider *s = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, 300, 34)];
     s.minimumValue = 0.05; s.maximumValue = 1.0; s.value = v; s.tag = tag;
@@ -913,7 +972,7 @@ static const CGFloat kBarH = 64;
 - (void)sliderMoved:(UISlider *)s {
     [[NSUserDefaults standardUserDefaults] setDouble:s.value forKey:s.tag == 1 ? @"brightDay" : @"brightNight"];
     // preview the one being edited if it matches the current theme, otherwise apply normally
-    if ((s.tag == 1) != [HLTheme dark]) [UIScreen mainScreen].brightness = s.value;
+    if ((s.tag == 2) != [self usingNightBrightness]) [UIScreen mainScreen].brightness = s.value;
     else [self applyBrightness];
 }
 - (void)themeChanged:(UISegmentedControl *)seg {

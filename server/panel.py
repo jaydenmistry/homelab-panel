@@ -13,7 +13,7 @@ changes. Hosts and labels come from panel.json (see panel.example.json).
   GET  /api/history      active alerts + started/resolved history
   GET  /api/actions      what the panel may run right now (see runner/)
   POST /api/action       queue an action      (only from PANEL_IPAD_IP)
-  POST /api/settings     theme / mute         (only from PANEL_IPAD_IP)
+  POST /api/settings     theme / style / mute        (only from PANEL_IPAD_IP)
   GET  /api/ipad         200 if the panel iPad checked in within PANEL_IPAD_STALE s, else 503 (for Uptime Kuma)
   GET  /api/runner/health  200 if the action runner reported in the last 10 min, else 503
   GET  /healthz          200 if the state was rebuilt from Prometheus in the last 2 min, else 503
@@ -180,17 +180,28 @@ def sun_times(day, lat=LAT, lon=LON):
 
 # ---------------------------------------------------------------- settings
 
+# Overview styles. "classic" is the original look (its light/dark comes from "theme"); the others are
+# full-screen themes drawn by the app and the web page. Keep in step with HLSkin.m and index.html.
+STYLES = ("classic", "cluster", "departures", "aurora", "rack", "window", "pixel", "bedside")
+DEFAULTS = {"theme": "auto", "style": "classic", "mute": False}
+
+
 def settings():
     try:
-        return {"theme": "auto", "mute": False, **json.loads((DATA / "settings.json").read_text())}
+        cur = {**DEFAULTS, **json.loads((DATA / "settings.json").read_text())}
     except Exception:
-        return {"theme": "auto", "mute": False}
+        cur = dict(DEFAULTS)
+    if cur.get("style") not in STYLES:
+        cur["style"] = "classic"
+    return cur
 
 
 def save_settings(new):
     cur = settings()
     if new.get("theme") in ("auto", "light", "dark"):
         cur["theme"] = new["theme"]
+    if new.get("style") in STYLES:
+        cur["style"] = new["style"]
     if isinstance(new.get("mute"), bool):
         cur["mute"] = new["mute"]
     tmp = DATA / ".settings.tmp"
@@ -199,11 +210,20 @@ def save_settings(new):
     return cur
 
 
+def is_daylight(now):
+    rise, sett = sun_times(now.astimezone(TZ).date())
+    return rise <= now <= sett
+
+
 def theme_now(mode, now):
     if mode in ("light", "dark"):
         return mode
-    rise, sett = sun_times(now.astimezone(TZ).date())
-    return "light" if rise <= now <= sett else "dark"
+    return "light" if is_daylight(now) else "dark"
+
+
+def look(st, now):
+    """Top-level fields every client styles itself from."""
+    return {"style": st["style"], "daylight": is_daylight(now)}
 
 # ---------------------------------------------------------------- alerts -> words
 
@@ -290,8 +310,8 @@ def build_state():
     st = settings()
     if DEMO:
         rise, sett = sun_times(now.astimezone(TZ).date())
-        return demo.state(st, {"rise": rise.isoformat(), "set": sett.isoformat()}, theme_now(st["theme"], now),
-                          str(TZ), PLACE)
+        return {**demo.state(st, {"rise": rise.isoformat(), "set": sett.isoformat()}, theme_now(st["theme"], now),
+                             str(TZ), PLACE), **look(st, now)}
     up = by_host('up{job="node"}')
     uptime = by_host('time() - node_boot_time_seconds')
     cpu = by_host('100 * (1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m])))')
@@ -371,7 +391,7 @@ def build_state():
     }
     v = hashlib.sha1(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:12]
     body.update({"v": v, "generated_at": now.isoformat(), "theme": theme_now(st["theme"], now),
-                 "tz": str(TZ)})
+                 "tz": str(TZ), **look(st, now)})
     return body
 
 

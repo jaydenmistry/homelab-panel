@@ -30,6 +30,7 @@
 + (CGFloat)widthPlugged:(BOOL)plugged;
 - (void)setInfo:(NSDictionary *)b;     // {"level", "plugged", "charging"} from /api/state
 @property (nonatomic, readonly) BOOL plugged;
+@property (nonatomic, strong) UIColor *ink;   // outline, bolt and on-battery fill; default [HLTheme text]
 @end
 
 @interface HLDot : UIView
@@ -52,6 +53,8 @@
 - (UIView *)row:(NSString *)left rightAttributed:(NSAttributedString *)right detail:(NSString *)detail
             dot:(UIColor *)dot accessory:(UIView *)acc;
 - (void)note:(NSString *)t color:(UIColor *)c;
+- (void)custom:(UIView *)v;      // a full-width row of v's own height in the current group
 - (void)finish;
 @property (nonatomic, readonly) CGFloat y;
+@property (nonatomic, readonly) CGFloat width;    // of a group
 @end

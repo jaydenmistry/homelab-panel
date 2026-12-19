@@ -51,20 +51,21 @@
 }
 - (void)drawRect:(CGRect)r {
     CGContextRef c = UIGraphicsGetCurrentContext();
-    UIColor *line = [[HLTheme text] colorWithAlphaComponent:0.4];
+    UIColor *ink = self.ink ?: [HLTheme text];
+    UIColor *line = [ink colorWithAlphaComponent:0.4];
     [line setStroke];
     UIBezierPath *body = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.5, 0.5, 21, 11) cornerRadius:3];
     body.lineWidth = 1; [body stroke];
     [line setFill];
     [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(22.5, 4, 1.8, 4) cornerRadius:0.9] fill];
-    UIColor *fill = _level <= 10 ? [HLTheme crit] : _level <= 20 ? [HLTheme warn] : _plugged ? [HLTheme ok] : [HLTheme text];
+    UIColor *fill = _level <= 10 ? [HLTheme crit] : _level <= 20 ? [HLTheme warn] : _plugged ? [HLTheme ok] : ink;
     [fill setFill];
     [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2, 2, MAX(1, round(17 * _level / 100)), 8) cornerRadius:1.5] fill];
     if (_plugged) {
         CGContextMoveToPoint(c, 30.2, 0); CGContextAddLineToPoint(c, 26, 6.8); CGContextAddLineToPoint(c, 28.6, 6.8);
         CGContextAddLineToPoint(c, 27.6, 12); CGContextAddLineToPoint(c, 31.8, 5); CGContextAddLineToPoint(c, 29.2, 5);
         CGContextClosePath(c);
-        CGContextSetFillColorWithColor(c, [HLTheme text].CGColor);
+        CGContextSetFillColorWithColor(c, ink.CGColor);
         CGContextFillPath(c);
     }
 }
@@ -361,6 +362,14 @@ static NSString *uptime(double s) {
     [_rows addObject:row];
     return row;
 }
+- (void)custom:(UIView *)v {
+    if (!_group) [self section:@""];
+    UIView *row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, _w, v.frame.size.height)];
+    v.frame = CGRectMake(0, 0, _w, v.frame.size.height);
+    [row addSubview:v];
+    [_rows addObject:row];
+}
+- (CGFloat)width { return _w; }
 - (void)note:(NSString *)t color:(UIColor *)c {
     [self closeGroup];
     UILabel *l = [UILabel new];

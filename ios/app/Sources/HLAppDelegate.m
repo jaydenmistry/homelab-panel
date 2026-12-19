@@ -34,10 +34,18 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
 }
 @end
 
+// An uncaught exception is written to Caches/homelab-crash.txt (read it over SSH; iOS 8 often keeps no report).
+static void HLCrash(NSException *e) {
+    NSString *t = [NSString stringWithFormat:@"%@\n%@: %@\n%@\n", [NSDate date], e.name, e.reason,
+                   [e.callStackSymbols componentsJoinedByString:@"\n"]];
+    [t writeToFile:@"/var/mobile/Library/Caches/homelab-crash.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
 @implementation HLAppDelegate {
     NSTimer *_beat;
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
+    NSSetUncaughtExceptionHandler(&HLCrash);
     app.idleTimerDisabled = YES;                         // never auto-lock: it's a wall panel
     self.window = [[HLWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     self.window.lastTouch = [NSDate timeIntervalSinceReferenceDate];
@@ -62,6 +70,10 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
 // homelab://open/<sheet>[/<host>]   alerts | actions | settings | overview | host/<id>
 // homelab://server?url=http://host:8099   switch servers (remembered); homelab://server resets to the build default
 // homelab://snapshot               save a PNG of the screen to Caches/homelab-snapshot.png (for remote checks)
+// homelab://theme/<style>          switch the overview theme (saved on the server, like tapping it in Settings)
+// homelab://theme/<style>?preview  show a theme on this iPad only, without saving; homelab://theme/live ends it
+// homelab://debug?key=value&...    test overrides for themes (e.g. wx=61 for rain in Live Window, hour=21);
+//                                  homelab://debug clears them
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url sourceApplication:(NSString *)src annotation:(id)a {
     if ([url.host isEqualToString:@"server"]) {
         NSString *target = nil;
@@ -74,6 +86,16 @@ static NSString *const kHeartbeat = @"/var/mobile/Library/Caches/com.homelab.pan
         }
     } else if ([url.host isEqualToString:@"open"]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:@"HLOpen" object:url.path];
+    } else if ([url.host isEqualToString:@"theme"]) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"HLThemeLink" object:url];
+    } else if ([url.host isEqualToString:@"debug"]) {
+        NSMutableDictionary *d = [NSMutableDictionary dictionary];
+        for (NSString *kv in [url.query componentsSeparatedByString:@"&"]) {
+            NSArray *p = [kv componentsSeparatedByString:@"="];
+            if (p.count == 2) d[p[0]] = [p[1] stringByRemovingPercentEncoding];
+        }
+        [[NSUserDefaults standardUserDefaults] setObject:d forKey:@"debug"];
+        [[NSNotificationCenter defaultCenter] postNotificationName:HLStateChanged object:nil];
     } else if ([url.host isEqualToString:@"snapshot"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             // renderInContext draws the layer tree as composited (drawViewHierarchy mis-renders
