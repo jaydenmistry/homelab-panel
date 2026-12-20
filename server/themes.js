@@ -177,7 +177,8 @@ var THEME_PALETTE = {   // bg, card, text, sub, accent, bar  (same as HLTheme.m)
     "body[class*=st-]:not(.st-classic) #hdr,body[class*=st-]:not(.st-classic) #cards,body[class*=st-]:not(.st-classic) #chips{display:none}" +
     "#bar{-webkit-transition:opacity 1s;transition:opacity 1s}" +
     ".tpick{padding:14px 6px 4px 14px;overflow:hidden}" +
-    ".tile{float:left;width:23%;margin:0 2% 14px 0;color:inherit}" +
+    ".tile{display:inline-block;vertical-align:top;width:23%;margin:0 2% 14px 0;color:inherit;word-wrap:break-word}" +   /* inline-block, not float: tiles of different heights stay in rows */
+    "@media (max-width:700px){.tile{width:31%}}@media (max-width:460px){.tile{width:47%;margin-right:3%}.tpick{padding:12px 0 2px 12px}}" +
     ".tile .sw{display:block;height:96px;border-radius:10px;border:1px solid rgba(128,128,128,.3);position:relative;overflow:hidden}" +
     ".tile.on .sw{border:3px solid #0a84ff}" +
     ".tile b{display:block;font-size:15px;margin-top:7px}.tile small{display:block;font-size:12px;color:#8e8e93;margin-top:2px}" +

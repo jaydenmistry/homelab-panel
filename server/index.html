@@ -57,6 +57,7 @@ a{color:#0a84ff;text-decoration:none}
 .dark #bar{background:rgba(22,22,24,.97);border-top-color:rgba(255,255,255,.08)}
 #bar a{display:inline-block;width:150px;line-height:58px;font-size:15px;font-weight:600;color:#8e8e93}
 #bar a.on{color:#0a84ff}
+@media (max-width:640px){#bar a{width:24%;font-size:14px}}   /* phones: all four tabs fit */
 #bar .badge{display:inline-block;min-width:20px;padding:0 6px;height:20px;line-height:20px;border-radius:10px;background:#ff9f0a;color:#fff;font-size:12px;margin-left:5px;vertical-align:1px}
 #bar .badge.crit{background:#ff3b30}
 #arm{display:none;position:fixed;right:24px;bottom:72px;background:#0a84ff;color:#fff;font-size:14px;font-weight:600;padding:9px 14px;border-radius:18px;z-index:7}
@@ -90,6 +91,7 @@ a{color:#0a84ff;text-decoration:none}
 #mbox p{font-size:14px;padding:0 18px 18px;color:#8e8e93}
 #mbox a{display:inline-block;width:50%;line-height:46px;font-size:17px;border-top:1px solid rgba(128,128,128,.3)}
 #mbox a.go{font-weight:600;border-left:1px solid rgba(128,128,128,.3)}
+.saveerr{margin:10px 14px 0;font-size:14px;color:#ff453a}
 #err{position:fixed;left:0;right:0;bottom:60px;text-align:center;font-size:12px;color:#8e8e93;padding:4px;z-index:4}
 </style></head>
 <body>
@@ -394,6 +396,7 @@ function poll(key, id, n) {
 function renderSettings() {
   if (!S || TAB !== "settings") return;
   var st = S.settings, h = "<h1>Settings</h1>";
+  if (SAVE_ERR) h += '<p class="saveerr">Couldn\'t save: ' + esc(SAVE_ERR) + "</p>";
   h += "<h3>Theme</h3><div class='group'>" + themePicker(S) + "</div>";
   if (themeName(S) === "classic")
     h += group("Classic appearance", item("Theme", null, st.theme === "auto" ? "Light from sunrise (" + clock(S.sun.rise) + ") to sunset (" + clock(S.sun.set) + ")" : "",
@@ -405,11 +408,12 @@ function renderSettings() {
   $("settingsb").innerHTML = h;
 }
 function seg(k, v, label) { return '<a class="' + (S.settings[k] === v ? "on" : "") + '" href="javascript:void(0)" onclick="setSetting(\'' + k + '\',' + JSON.stringify(v).replace(/"/g, "&quot;") + ')">' + label + '</a>'; }
+var SAVE_ERR = "";   // shown on the settings page; the bottom error line sits behind it
 function setSetting(k, v) {
-  var b = {}; b[k] = v; S.settings[k] = v;
+  var b = {}; b[k] = v; S.settings[k] = v; SAVE_ERR = "";
   if (k === "style") { S.style = v; applyTheme(S); }   // switch now; the server confirms on the next load
   renderSettings();
-  req("POST", "/api/settings", b, function (d, err) { if (!d) { $("err").innerHTML = esc(err); } load(); });
+  req("POST", "/api/settings", b, function (d, err) { if (!d) SAVE_ERR = err; load(); });   // load() puts back what the server has
 }
 
 /* ---------------- data loop ---------------- */

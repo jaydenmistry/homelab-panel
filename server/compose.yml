@@ -18,6 +18,7 @@ services:
       PANEL_LAT: ${PANEL_LAT:-40.7128}
       PANEL_LON: ${PANEL_LON:--74.0060}
       PANEL_IPAD_IP: ${PANEL_IPAD_IP:-192.168.1.60}
+      PANEL_LAN_NET: ${PANEL_LAN_NET:-}   # who may change settings; empty = the iPad's /24
       PANEL_FONTS: /fonts
     volumes:
       - ./:/app:ro

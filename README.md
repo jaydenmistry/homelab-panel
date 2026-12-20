@@ -200,7 +200,7 @@ To point an installed iPad app at any server: `homelab://server?url=http://<host
 | Boundary | Control |
 |---|---|
 | iPad ↔ API | Plain HTTP on the LAN only (iOS 8 can't do modern TLS). Browsers go through a reverse proxy with SSO. |
-| Who can act | Only `PANEL_IPAD_IP`, connecting directly (no `X-Forwarded-For`), with an `X-Panel` header. Everyone else gets `403`. |
+| Who can act | Actions: only `PANEL_IPAD_IP`. Settings (theme, style, mute): any device on `PANEL_LAN_NET`, which defaults to the iPad's /24. Both must connect directly (no `X-Forwarded-For`, so nothing through Traefik) and send an `X-Panel` header. Everyone else gets `403`. |
 | What can run | A fixed list in `runner.json`. Requests are files, not commands. Every action is confirmed in the UI, logged and posted to Discord. |
 | Remote hosts | A dedicated key limited to one script: no shell, no PTY, no port forwarding, accepted only from the panel host. The runner uses `ssh -F /dev/null`, so personal keys are never offered. |
 | Containers | No container mounts the Docker socket. The API container is read-only except for its data directory. |

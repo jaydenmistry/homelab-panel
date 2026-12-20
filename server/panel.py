@@ -13,14 +13,14 @@ changes. Hosts and labels come from panel.json (see panel.example.json).
   GET  /api/history      active alerts + started/resolved history
   GET  /api/actions      what the panel may run right now (see runner/)
   POST /api/action       queue an action      (only from PANEL_IPAD_IP)
-  POST /api/settings     theme / style / mute        (only from PANEL_IPAD_IP)
+  POST /api/settings     theme / style / mute        (from any device on PANEL_LAN_NET)
   GET  /api/ipad         200 if the panel iPad checked in within PANEL_IPAD_STALE s, else 503 (for Uptime Kuma)
   GET  /api/runner/health  200 if the action runner reported in the last 10 min, else 503
   GET  /healthz          200 if the state was rebuilt from Prometheus in the last 2 min, else 503
 
 PANEL_DEMO=1 serves a made-up homelab instead (demo.py): no Prometheus or config needed.
 """
-import hashlib, json, math, os, re, secrets, threading, time, urllib.parse, urllib.request
+import hashlib, ipaddress, json, math, os, re, secrets, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,7 +33,9 @@ PLACE = os.environ.get("PANEL_PLACE", "New York")
 REFRESH = int(os.environ.get("PANEL_REFRESH", "15"))
 DATA = Path(os.environ.get("PANEL_DATA", "/data"))
 APP = Path(__file__).parent
-IPAD = os.environ.get("PANEL_IPAD_IP", "192.168.1.60")   # the only client allowed to change anything
+IPAD = os.environ.get("PANEL_IPAD_IP", "192.168.1.60")   # the only client allowed to run actions
+# devices allowed to change settings (theme, style, mute); defaults to the iPad's /24
+LAN_NET = ipaddress.ip_network(os.environ.get("PANEL_LAN_NET") or IPAD + "/24", strict=False)
 FONTS = Path(os.environ.get("PANEL_FONTS", str(APP / "fonts")))
 DEMO = os.environ.get("PANEL_DEMO") == "1"
 IPAD_STALE = int(os.environ.get("PANEL_IPAD_STALE", "900"))
@@ -596,6 +598,16 @@ class H(BaseHTTPRequestHandler):
             return True
         return self.client_address[0] == IPAD and "X-Forwarded-For" not in self.headers
 
+    def from_lan(self):
+        # direct connection from a device on the home network; Traefik and Tailscale don't count
+        if DEMO:
+            return True
+        try:
+            ip = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        return ip in LAN_NET and "X-Forwarded-For" not in self.headers
+
     def handle_one_request(self):
         if self.client_address[0] == IPAD:
             LAST["ipad"] = time.time()
@@ -604,7 +616,11 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         try:
-            if not self.from_ipad() or self.headers.get("X-Panel") != "1":
+            if self.headers.get("X-Panel") != "1":
+                return self.send(403, {"error": "missing X-Panel header"})
+            if u.path == "/api/settings" and not self.from_lan():
+                return self.send(403, {"error": "settings can only be changed from the home network"})
+            if u.path != "/api/settings" and not self.from_ipad():
                 return self.send(403, {"error": "actions are only accepted from the panel iPad"})
             n = min(int(self.headers.get("Content-Length") or 0), 4096)
             body = json.loads(self.rfile.read(n) or b"{}")
