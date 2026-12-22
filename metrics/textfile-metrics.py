@@ -30,6 +30,9 @@ OUT = TEXTFILE_DIR / "homelab.prom"
 APT_CACHE = TEXTFILE_DIR / ".apt-upgradable.cache"
 # Tailscale peers to report on (by hostname / MagicDNS name), comma-separated
 TS_PEERS = [p for p in os.environ.get("TS_PEERS", "home-server,nas,vm-1,cloud-1").split(",") if p]
+# Public IPs for --wan, comma-separated. With a dual-WAN router, avoid any address it pins to one ISP
+# (its WAN DNS servers and online-detection targets), or a working failover looks like an outage.
+WAN_TARGETS = [t.strip() for t in os.environ.get("WAN_TARGETS", "1.1.1.1,8.8.8.8").split(",") if t.strip()]
 STAMP = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.*)$")
 
 # job -> (log file, function(lines) -> last success datetime or None)
@@ -276,7 +279,7 @@ def main():
 
     if "--wan" in sys.argv:
         res = []
-        for t in ("1.1.1.1", "8.8.8.8"):
+        for t in WAN_TARGETS:
             try:
                 ok = run(["ping", "-n", "-c", "2", "-W", "2", t], timeout=10).returncode == 0
             except Exception:
