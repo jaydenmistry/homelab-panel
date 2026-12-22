@@ -13,14 +13,14 @@ changes. Hosts and labels come from panel.json (see panel.example.json).
   GET  /api/history      active alerts + started/resolved history
   GET  /api/actions      what the panel may run right now (see runner/)
   POST /api/action       queue an action      (only from PANEL_IPAD_IP)
-  POST /api/settings     theme / style / mute        (from any device on PANEL_LAN_NET)
+  POST /api/settings     theme / style / mute        (from PANEL_LAN_NET, or logged in through PANEL_PROXY)
   GET  /api/ipad         200 if the panel iPad checked in within PANEL_IPAD_STALE s, else 503 (for Uptime Kuma)
   GET  /api/runner/health  200 if the action runner reported in the last 10 min, else 503
   GET  /healthz          200 if the state was rebuilt from Prometheus in the last 2 min, else 503
 
 PANEL_DEMO=1 serves a made-up homelab instead (demo.py): no Prometheus or config needed.
 """
-import hashlib, ipaddress, json, math, os, re, secrets, threading, time, urllib.parse, urllib.request
+import hashlib, ipaddress, json, math, os, re, secrets, socket, threading, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +37,9 @@ IPAD = os.environ.get("PANEL_IPAD_IP", "192.168.1.60")   # the only client allow
 # devices allowed to change settings (theme, style, mute); defaults to the iPad's /24
 LAN_NET = ipaddress.ip_network(os.environ.get("PANEL_LAN_NET") or IPAD + "/24", strict=False)
 FONTS = Path(os.environ.get("PANEL_FONTS", str(APP / "fonts")))
+# reverse proxy (host name or IP) whose Remote-User header means "logged in"; empty = trust none.
+# Only set this if the proxy puts its own login in front of the panel and overwrites that header (Traefik + Authelia do).
+PROXY = os.environ.get("PANEL_PROXY", "")
 DEMO = os.environ.get("PANEL_DEMO") == "1"
 IPAD_STALE = int(os.environ.get("PANEL_IPAD_STALE", "900"))
 LAST = {"ipad": 0.0, "build": 0.0}
@@ -608,6 +611,15 @@ class H(BaseHTTPRequestHandler):
             return False
         return ip in LAN_NET and "X-Forwarded-For" not in self.headers
 
+    def logged_in(self):
+        # through the login proxy; the peer address is checked because anyone can type a Remote-User header
+        if not PROXY or not self.headers.get("Remote-User"):
+            return False
+        try:
+            return self.client_address[0] in socket.gethostbyname_ex(PROXY)[2]   # looked up each time: container IPs move
+        except OSError:
+            return False
+
     def handle_one_request(self):
         if self.client_address[0] == IPAD:
             LAST["ipad"] = time.time()
@@ -618,8 +630,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if self.headers.get("X-Panel") != "1":
                 return self.send(403, {"error": "missing X-Panel header"})
-            if u.path == "/api/settings" and not self.from_lan():
-                return self.send(403, {"error": "settings can only be changed from the home network"})
+            if u.path == "/api/settings" and not (self.from_lan() or self.logged_in()):
+                return self.send(403, {"error": "settings can only be changed from the home network or when logged in"})
             if u.path != "/api/settings" and not self.from_ipad():
                 return self.send(403, {"error": "actions are only accepted from the panel iPad"})
             n = min(int(self.headers.get("Content-Length") or 0), 4096)
